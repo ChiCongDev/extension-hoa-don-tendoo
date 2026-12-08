@@ -32,6 +32,11 @@
 //  (Ranh giới 4). Không được để dữ liệu thô của Tendoo chảy sâu hơn hai file đó.
 // ============================================================================
 
+const DiaChi = (typeof module !== 'undefined' && module.exports)
+    ? require('../chung/diaChiTendoo') : globalThis.HDT_DiaChiTendoo;
+
+// Mặc định khi bên gọi không nói API nào. Trên TRANG thì taoDocKhoTrang() luôn
+// nói: trang v4 phải hỏi apiv4, thẻ của nơi nào chỉ chắc chắn dùng được ở nơi ấy.
 const GOC_API = 'https://apiv3.tendoo.vn';
 const CO_TRANG = 200;                 // đúng con số app Tendoo dùng
 // Ranh giới 5: không lời gọi nào chờ mãi.
@@ -240,7 +245,10 @@ function taoBoNoi(caiDat) {
              GOC_API: gocApi, CO_TRANG, DUONG };
 }
 
-/** Đọc token từ localStorage của trang Tendoo (dùng trong content script). */
+/**
+ * Đọc token từ localStorage của trang Tendoo (dùng trong content script), kèm
+ * gốc API của ĐÚNG thế hệ trang đang đứng.
+ */
 function taoDocKhoTrang(cuaSo) {
     const ls = cuaSo && cuaSo.localStorage;
     const doc = (khoa) => {
@@ -255,9 +263,12 @@ function taoDocKhoTrang(cuaSo) {
             return v;
         }
     };
+    const theHe = DiaChi.theHeCua(cuaSo && cuaSo.location && cuaSo.location.href);
     return {
         layToken: async () => doc('@access_token'),
         layMaCuaHang: async () => doc('@business_id'),
+        theHe,
+        gocApi: DiaChi.gocApi(theHe),
     };
 }
 

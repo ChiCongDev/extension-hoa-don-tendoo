@@ -128,8 +128,11 @@ function taoKhoThe(kho) {
             ? o : { the: {} };
     }
 
-    /** Cất thẻ của một khách. Ghi đè thẻ cũ. */
-    async function ghi(maKH, the) {
+    /**
+     * Cất thẻ của một khách. Ghi đè thẻ cũ.
+     * @param {string} [theHe] thế hệ Tendoo phát ra thẻ ('v4') — bỏ trống = không rõ
+     */
+    async function ghi(maKH, the, theHe) {
         const ma = String(maKH || '').trim();
         if (!ma) return false;
         if (typeof the !== 'string' || the.split('.').length !== 3) return false;
@@ -137,20 +140,27 @@ function taoKhoThe(kho) {
         if (hanCuaThe(the) === null) return false;
 
         const o = await tatCa();
-        o.the[ma] = { the, ghiLuc: Date.now() };
+        o.the[ma] = { the, ghiLuc: Date.now(), ...(theHe ? { theHe } : {}) };
         await kho.ghi(o);
         return true;
     }
 
     /**
-     * Lấy thẻ dùng được của một khách. Hết hạn hoặc chưa có -> null.
+     * Lấy thẻ dùng được của một khách, kèm thế hệ Tendoo đã phát ra nó (null =
+     * không rõ). Hết hạn hoặc chưa có -> null.
      * ⛔ Giá trị trả về là BÍ MẬT.
      */
-    async function doc(maKH, bayGio) {
+    async function docKemTheHe(maKH, bayGio) {
         const o = await tatCa();
         const bg = o.the[String(maKH || '').trim()];
         if (!bg || !conDung(bg.the, bayGio)) return null;
-        return bg.the;
+        return { the: bg.the, theHe: bg.theHe || null };
+    }
+
+    /** Như trên, chỉ lấy thẻ. ⛔ Giá trị trả về là BÍ MẬT. */
+    async function doc(maKH, bayGio) {
+        const bg = await docKemTheHe(maKH, bayGio);
+        return bg ? bg.the : null;
     }
 
     /** Vứt thẻ của một khách — gọi khi Tendoo từ chối nó. */
@@ -193,7 +203,7 @@ function taoKhoThe(kho) {
         return n;
     }
 
-    return { ghi, doc, xoa, lietKe, donThe };
+    return { ghi, doc, docKemTheHe, xoa, lietKe, donThe };
 }
 
 const API = { taoKhoThe, hanCuaThe, cuaHangCuaThe, conDung, cungCuaHang, LE_AN_TOAN_MS };

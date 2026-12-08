@@ -20,7 +20,7 @@ function luuTruTam() {
 /** Dựng cầu nối với tab giả và một "tab Tendoo" trả lời theo kịch bản. */
 async function dung({ coTab = true, traLoi = null, luuSo = luuTruTam(), sanSang,
                       truocMoiKhach, choMoTab = true, sanSangSauNLan = 0,
-                      donGio = null } = {}) {
+                      donGio = null, urlTab } = {}) {
     const so = SoGhiDau.taoSo(luuSo);
     await so.nap();
     const hangDoi = HangDoi.taoHangDoi({
@@ -34,6 +34,7 @@ async function dung({ coTab = true, traLoi = null, luuSo = luuTruTam(), sanSang,
     const cn = CauNoi.taoCauNoi({
         so, hangDoi, truocMoiKhach,
         nghi: async () => {},
+        docUrlTab: urlTab === undefined ? undefined : async () => urlTab,
         timTabTendoo: async () => (coTab ? { id: 7, url: 'https://seller-v3.tendoo.vn/sales/pos' } : null),
         moTab: choMoTab ? (async () => { tab.daMo++; return { id: 99 }; }) : undefined,
         dongTab: async (id) => { tab.daDong.push(id); },
@@ -566,7 +567,8 @@ test('chỉ tìm đúng trang bán hàng, không quét bừa mọi tab', async (
     let mauDaDung = null;
     const tim = CauNoi.taoTimTab({ tabs: { query: async (dk) => { mauDaDung = dk.url; return []; } } });
     await tim();
-    assert.strictEqual(mauDaDung, 'https://seller-v3.tendoo.vn/sales/pos*');
+    assert.deepStrictEqual(mauDaDung, ['https://seller-v4.tendoo.vn/sales/pos*',
+                                       'https://seller-v3.tendoo.vn/sales/pos*']);
 });
 
 // ── ⭐⭐ Chọn nhầm tab: nguyên nhân lượt chạy hỏng 4/4 ngày 19/08/2026 ──────
@@ -619,12 +621,109 @@ test('tab KHÔNG đọc được url (Chrome giấu) → vẫn nhận, không lo
     assert.ok(t && t.id === 7);
 });
 
-test('mẫu truy vấn giữ nguyên — không siết được ở tầng Chrome', async () => {
+test('mẫu truy vấn giữ nguyên dấu * — không siết được ở tầng Chrome', async () => {
     // tabs.query chỉ nhận mẫu đơn giản, không nói được "pos nhưng không pos-v2".
     let mau = null;
     const tim = CauNoi.taoTimTab({ tabs: { query: async (dk) => { mau = dk.url; return []; } } });
     await tim();
-    assert.strictEqual(mau, 'https://seller-v3.tendoo.vn/sales/pos*');
+    assert.ok(mau.every(m => m.endsWith('/sales/pos*')), mau.join(', '));
+});
+
+// ── Tendoo có hai thế hệ địa chỉ từ 03/12/2026 ──────────────────────────────
+ghiChu('— Tab v3 và tab v4 —');
+
+const tabPosV4 = (id, active = false) =>
+    ({ id, active, url: 'https://seller-v4.tendoo.vn/sales/pos' });
+
+test('⭐ có cả tab v3 lẫn v4 → dùng v4, dù tab v3 đang hiện', async () => {
+    // Trang v3 có thể bị Tendoo đẩy sang v4 bất cứ lúc nào, kể cả giữa lượt.
+    const t = await timVoi([tabPos(1, true), tabPosV4(2, false)]);
+    assert.strictEqual(t.id, 2);
+});
+
+test('nhiều tab v4 → vẫn ưu tiên tab đang hiện', async () => {
+    const t = await timVoi([tabPosV4(1), tabPosV4(2, true)]);
+    assert.strictEqual(t.id, 2);
+});
+
+test('chỉ có tab v3 → vẫn dùng: không phải tài khoản nào cũng đã sang v4', async () => {
+    assert.strictEqual((await timVoi([tabPos(1)])).id, 1);
+});
+
+test('⭐⭐ giao diện pos-v2 trên v4 cũng bị loại như trên v3', async () => {
+    for (const u of ['pos-v2', 'pos-v10', 'posx']) {
+        const cac = [{ id: 9, active: true, url: 'https://seller-v4.tendoo.vn/sales/' + u }];
+        assert.strictEqual(await timVoi(cac), null, u + ' lọt lưới');
+    }
+});
+
+test('⭐⭐ tab của thế hệ chưa ai kiểm thì KHÔNG nhận', async () => {
+    const cac = [{ id: 9, active: true, url: 'https://seller-v5.tendoo.vn/sales/pos' }];
+    assert.strictEqual(await timVoi(cac), null);
+});
+
+ghiChu('— ⭐ Tab đang đứng ở trang đăng nhập Tendoo —');
+
+const TRANG_DANG_NHAP = 'https://id-v4.tendoo.vn/vi/signin?callback=x';
+const KHONG_AI_TRA_LOI = { __loiGui: 'Receiving end does not exist.' };
+
+test('⭐⭐ có móc lo đăng nhập → ĐI TIẾP, không bắt người dùng F5', async () => {
+    let soLanMoc = 0;
+    const { cn, daGui, daDonGio, soLanHoi } = await dung({
+        sanSang: KHONG_AI_TRA_LOI, urlTab: TRANG_DANG_NHAP,
+        truocMoiKhach: async () => { soLanMoc++; return null; },
+    });
+    const kq = await cn.taoHoaDon([khach('PA', 1000000)]);
+    assert.strictEqual(kq.dung, false, JSON.stringify(kq));
+    assert.strictEqual(soLanMoc, 1, 'chưa cho móc đăng nhập chạy');
+    assert.strictEqual(daGui.length, 1);
+    assert.strictEqual(soLanHoi(), 1, 'hỏi đi hỏi lại trang đăng nhập — ở đó không ai trả lời');
+    assert.deepStrictEqual(daDonGio, [], 'đòi dọn giỏ khi chưa đăng nhập');
+});
+
+test('⭐⭐⭐ đăng nhập HỎNG → không gửi lệnh xuất hóa đơn nào', async () => {
+    const { cn, daGui } = await dung({
+        sanSang: KHONG_AI_TRA_LOI, urlTab: TRANG_DANG_NHAP,
+        truocMoiKhach: async () => ({ ok: false, ma: 'DANG_NHAP_LOI', thongBao: 'Sai mật khẩu' }),
+    });
+    const kq = await cn.taoHoaDon([khach('PA', 1000000), khach('TB', 2000000)]);
+    assert.strictEqual(kq.ly_do, 'DANG_NHAP_LOI', JSON.stringify(kq));
+    assert.strictEqual(daGui.length, 0);
+});
+
+test('⭐⭐ KHÔNG có móc lo đăng nhập → vẫn từ chối như cũ', async () => {
+    const { cn, daGui } = await dung({ sanSang: KHONG_AI_TRA_LOI, urlTab: TRANG_DANG_NHAP });
+    const kq = await cn.taoHoaDon([khach('PA', 1000000)]);
+    assert.strictEqual(kq.ly_do, LY_DO.TAB_CHUA_SAN_SANG);
+    assert.strictEqual(daGui.length, 0);
+});
+
+test('⭐⭐⭐ trang KHÁC trang đăng nhập thì không được lách qua cửa này', async () => {
+    // Cửa này bỏ qua hai phép kiểm giỏ hàng, nên chỉ được mở cho đúng một cảnh.
+    for (const urlTab of ['https://seller-v4.tendoo.vn/todo',
+                          'https://seller-v4.tendoo.vn/sales/pos',
+                          'https://id-v4.tendoo.vn/vi/signup',
+                          'https://id-v4.tendoo.vn.trang-la.com/vi/signin',
+                          'https://trang-la.com/?u=https://id-v4.tendoo.vn/vi/signin',
+                          null]) {
+        const { cn, daGui } = await dung({
+            sanSang: KHONG_AI_TRA_LOI, urlTab, truocMoiKhach: async () => null });
+        const kq = await cn.taoHoaDon([khach('PA', 1000000)]);
+        assert.strictEqual(kq.ly_do, LY_DO.TAB_CHUA_SAN_SANG, urlTab + ' lọt qua');
+        assert.strictEqual(daGui.length, 0, urlTab + ' — đã gửi lệnh');
+    }
+});
+
+test('⭐ Tendoo sang thế hệ CHƯA HỖ TRỢ → nói thẳng, đừng bảo F5 mãi không xong', async () => {
+    const { cn, daGui } = await dung({
+        sanSang: KHONG_AI_TRA_LOI, urlTab: 'https://id-v5.tendoo.vn/vi/signin',
+        truocMoiKhach: async () => null });
+    const kq = await cn.taoHoaDon([khach('PA', 1000000)]);
+    assert.strictEqual(kq.ly_do, LY_DO.TAB_CHUA_SAN_SANG);
+    assert.match(kq.thongBao, /id-v5\.tendoo\.vn/);
+    assert.match(kq.thongBao, /cần được cập nhật/);
+    assert.doesNotMatch(kq.thongBao, /F5/);
+    assert.strictEqual(daGui.length, 0);
 });
 
 chay('CẦU NỐI SELL ↔ TENDOO');

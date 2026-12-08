@@ -675,8 +675,9 @@ ghiChu('— ⭐ TAB Ở TRANG ĐĂNG NHẬP TENDOO: đi đăng nhập luôn, đ�
  * id-v3.tendoo.vn/signin. Ở trang đó manifest CHỈ nạp dangNhap.js, nên tin
  * 'hdt-xoa-trang-thai' KHÔNG AI TRẢ LỜI.
  */
-function trinhDuyetHetPhien({ vaoDuoc = true } = {}) {
-    let url = 'https://id-v3.tendoo.vn/vi/signin?callback=%2Fsales%2Fpos';
+function trinhDuyetHetPhien({ vaoDuoc = true, dangO } = {}) {
+    const TRANG_DANG_NHAP = 'https://id-v3.tendoo.vn/vi/signin?callback=%2Fsales%2Fpos';
+    let url = dangO || TRANG_DANG_NHAP;
     let coPhien = false;              // phiên Tendoo đã hết — đó là cả kịch bản
     const nhatKy = [];
     return {
@@ -708,12 +709,22 @@ function trinhDuyetHetPhien({ vaoDuoc = true } = {}) {
                     : 'https://id-v3.tendoo.vn/vi/signin?callback=' + encodeURIComponent(dich);
             },
             doiTrang: async (tabId, hop) => (hop(url) ? url : null),
-            taiLaiTab: async () => { nhatKy.push('taiLai'); },
+            taiLaiTab: async () => { nhatKy.push('taiLai'); if (!coPhien) url = TRANG_DANG_NHAP; },
             layDanhTinh: async () => CH_PA,
             docUrlTab: async () => url,
         },
     };
 }
+
+test('⭐⭐ tab bán hàng CÂM, tải lại mới lộ ra hết phiên → đi đăng nhập luôn', async () => {
+    // Cảnh ngay sau khi cập nhật extension: tab bán hàng cũ mất tai nghe, tải lại
+    // thì bị đá về trang đăng nhập. Hỏi tiếp ở đó là hỏi vào chỗ không ai nghe.
+    const tr = trinhDuyetHetPhien({ dangO: 'https://seller-v3.tendoo.vn/sales/pos' });
+    const bo = DoiTK.taoBoDoiTaiKhoan({ ...tr.boi, ...NHANH });
+    const kq = await bo.doiSang(7, tkPA);
+    assert.strictEqual(kq.ok, true, 'vẫn hỏng: ' + JSON.stringify(kq));
+    assert.strictEqual(tr.dem(DoiTK.LOAI_TIN.XOA_TRANG_THAI), 1, 'còn hỏi mãi ở trang đăng nhập');
+});
 
 test('⭐ hết phiên Tendoo → máy TỰ ĐĂNG NHẬP và chạy tiếp, KHÔNG báo tab câm', async () => {
     // Trước 2026-08-15: đòi xoá trạng thái trước, không ai trả lời, kết luận
@@ -793,6 +804,15 @@ test('⭐ câm ở TRANG LẠ → nói rõ đang ở đâu', async () => {
     assert.match(kq.thongBao, /settings/, 'không nêu ra địa chỉ thật để người dùng tự đối chiếu');
 });
 
+test('⛔ nêu địa chỉ thì BỎ phần sau dấu ? — câu này đi ra Telegram', async () => {
+    // Trang /callback của Tendoo v4 mang mã đăng nhập dùng một lần (?code=…).
+    const bo = DoiTK.taoBoDoiTaiKhoan({
+        ...trinhDuyetCam('https://seller-v4.tendoo.vn/callback?step=success&code=MA-BI-MAT'), ...NHANH });
+    const kq = await bo.doiSang(7, tkPA);
+    assert.match(kq.thongBao, /seller-v4\.tendoo\.vn\/callback/, 'không nêu đang ở đâu');
+    assert.ok(!kq.thongBao.includes('MA-BI-MAT'), '❌ rò mã đăng nhập ra thông báo');
+});
+
 test('⭐ KHÔNG đọc được địa chỉ (tab đã đóng) → nói đúng thế', async () => {
     const boi = trinhDuyetCam(null);
     boi.docUrlTab = async () => null;
@@ -835,8 +855,11 @@ test('⭐ background.js CÓ truyền docUrlTab xuống', () => {
     const path = require('path');
     const ma = fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8');
     const than = ma.slice(ma.indexOf('taoBoDoiTaiKhoan({'), ma.indexOf('return async function truocMoiKhach'));
-    assert.match(than, /docUrlTab:/, 'nền không truyền docUrlTab — mất hết phần chẩn bệnh');
-    assert.match(than, /chrome\.tabs\.get/);
+    assert.match(than, /^\s*docUrlTab[,:]/m, 'nền không truyền docUrlTab — mất hết phần chẩn bệnh');
+    // Hàm ấy dùng chung với cầu nối nên nằm ngoài, không viết lồng ở đây nữa.
+    const ham = ma.indexOf('async function docUrlTab');
+    assert.ok(ham >= 0, 'không thấy hàm docUrlTab');
+    assert.match(ma.slice(ham, ham + 200), /chrome\.tabs\.get/);
 });
 
 chay('ĐỔI TÀI KHOẢN & KHO PHIÊN');

@@ -566,7 +566,7 @@ const API = { xuLyMotLenh, docCaiDat, donGioConSot, KHOA_CAI_DAT, MA_KHONG_RO,
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 if (typeof globalThis !== 'undefined') globalThis.HDT_NhanLenh = API;
 
-// ── Gắn tai nghe trên MỌI trang seller-v3 ───────────────────────────────────
+// ── Gắn tai nghe trên MỌI trang seller-v3, seller-v4 ────────────────────────
 //
 // Từ 2026-08-12 phạm vi được mở rộng ra cả `seller-v3.tendoo.vn/*` chứ không chỉ
 // `/sales/pos`. Lý do: sau khi đăng nhập, trang được TẢI tại `/callback` rồi ứng
@@ -713,7 +713,8 @@ if (typeof globalThis !== 'undefined') globalThis.HDT_NhanLenh = API;
                         const dt = G.HDT_DanhTinh.doc(await bn.layPhien());
                         maCuaHang = (dt && dt.maCuaHang) || '';
                     } catch (e) { maCuaHang = ''; }
-                    traLoi({ ok: !!the, the: the || '', maCuaHang });
+                    // Kèm thế hệ: thẻ nhặt ở trang v4 thì phần nền phải hỏi apiv4.
+                    traLoi({ ok: !!the, the: the || '', maCuaHang, theHe: kho.theHe });
                 } catch (e) {
                     traLoi({ ok: false, the: '', maCuaHang: '' });
                 }

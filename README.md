@@ -50,7 +50,11 @@ Bonus: vì không phải deploy, cột mới **chạy ngay trên bongtom.store**
    đóng Chrome hay tải lại extension
 
 Quyền: `storage`, `tabs`, `alarms` (hẹn giờ tự chạy), các trang báo cáo của Sell
-và 3 tên miền Tendoo (`seller-v3`, `id-v3`, `apiv3`).
+và 6 tên miền Tendoo (`seller-v3`, `id-v3`, `apiv3`, `seller-v4`, `id-v4`, `apiv4`).
+
+Tendoo ra thế hệ mới (v5…) thì máy **cố ý từ chối chạy** và báo rõ địa chỉ lạ. Muốn
+hỗ trợ: kiểm giao diện trước, rồi thêm vào `CAC_THE_HE` trong `chung/diaChiTendoo.js`
+và vào `manifest.json` — thiếu một nơi là test đỏ.
 
 ## Cài độ lệch và hẹn giờ
 

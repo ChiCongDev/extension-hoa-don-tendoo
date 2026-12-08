@@ -14,6 +14,7 @@
 
 importScripts(
     'chung/nhipDo.js',
+    'chung/diaChiTendoo.js',        // trước cauNoi, doiTaiKhoan, boNoi — cả ba cần nó
     'chung/soGhiDau.js',
     'chung/hangDoi.js',
     'chung/cauNoi.js',
@@ -109,6 +110,14 @@ async function doiTrang(tabId, hop, hanMs) {
     return null;
 }
 
+/** Tab đang ở địa chỉ nào. Tab đã đóng -> null, không nổ. */
+async function docUrlTab(tabId) {
+    try {
+        const t = await chrome.tabs.get(tabId);
+        return (t && t.url) || null;
+    } catch (e) { return null; }
+}
+
 /** Kho thẻ ra vào Tendoo. ⛔ Nội dung là bí mật ngang mật khẩu. */
 const khoThe = () => self.HDT_KhoThe.taoKhoThe(luuTru(KHOA_KHO_THE));
 
@@ -152,20 +161,21 @@ async function taoMocDoiTaiKhoan() {
         taiLaiTab: (tabId) => chrome.tabs.reload(tabId),
         // Để bộ đổi tài khoản biết tab ĐANG Ở ĐÂU: đang ở trang đăng nhập
         // Tendoo thì đi đăng nhập luôn thay vì kết luận "tab câm", và khi câm
-        // thật thì còn nói được đúng bệnh. Tab đã đóng -> null, không nổ.
-        docUrlTab: async (tabId) => {
-            try {
-                const t = await chrome.tabs.get(tabId);
-                return (t && t.url) || null;
-            } catch (e) { return null; }
-        },
+        // thật thì còn nói được đúng bệnh.
+        docUrlTab,
     });
 
     return async function truocMoiKhach(tabId, lenh) {
         const k = await chrome.storage.local.get(KHOA_KHO_TAI_KHOAN);
         const kho = k[KHOA_KHO_TAI_KHOAN];
         const banGhi = kho && kho.khach && kho.khach[lenh.maKH];
-        if (!banGhi || !banGhi.maCuaHang) return null;   // để tầng dưới báo CHUA_KHAI_BAO
+        if (!banGhi || !banGhi.maCuaHang) {
+            // Báo NGAY ở đây. Để dành cho trang bán hàng báo thì có lúc không ai
+            // báo cả: tab còn ở trang đăng nhập, lệnh gửi vào chỗ không ai nghe,
+            // và hàng đợi coi là "không rõ đã phát hành chưa" -> treo oan.
+            return { ok: false, ma: 'CHUA_KHAI_BAO',
+                     thongBao: `Khách "${lenh.maKH}" chưa khai báo tài khoản Tendoo.` };
+        }
 
         // Hỏi KIÊN NHẪN, không hỏi một lần rồi thôi. Trang POS vừa mở cần thời
         // gian mới trả lời được; hỏi hụt là máy tưởng đang ở cửa hàng khác rồi
@@ -227,7 +237,7 @@ function nhatTheCua(tabId, maKH, maCuaHangMongDoi) {
         if (!t || t.__loiGui || !t.ok || !t.the) return;
         // Phép so nằm ở khoThe.cungCuaHang() để bài kiểm chạm tới được.
         if (!self.HDT_KhoThe.cungCuaHang(t.maCuaHang, maCuaHangMongDoi)) return;
-        await khoThe().ghi(maKH, t.the);
+        await khoThe().ghi(maKH, t.the, t.theHe);
     })().catch(() => { /* việc phụ, nuốt hẳn */ });
 }
 
@@ -253,14 +263,20 @@ const NHIP_CHUONG_QUET_PHUT = 5;
  * Chưa có thẻ còn hạn -> null (KHÔNG tự đi đăng nhập ở đây).
  */
 async function moBoNoiTheoThe(maKH) {
-    let the = await khoThe().doc(maKH);
+    let bg = await khoThe().docKemTheHe(maKH);
     // Chưa có thẻ còn hạn -> TỰ ĐĂNG NHẬP BẰNG API để lấy thẻ mới. Đây là chỗ
     // khiến khách cả tháng không xuất hóa đơn vẫn có doanh thu: không cần đợi
     // một lượt xuất hóa đơn đi ngang qua nữa.
-    if (!the) the = await layTheMoiQuaApi(maKH);
-    if (!the) return null;
+    if (!bg && await layTheMoiQuaApi(maKH)) bg = await khoThe().docKemTheHe(maKH);
+    if (!bg) return null;
+    const { the, theHe } = bg;
     return self.HDT_BoNoi
-        ? self.HDT_BoNoi.taoBoNoi({ layToken: async () => the })
+        ? self.HDT_BoNoi.taoBoNoi({
+            layToken: async () => the,
+            // Thẻ nhặt ở trang v4 thì hỏi apiv4. Không rõ (thẻ lấy qua API đăng
+            // nhập, thẻ cất từ bản trước) -> undefined, bộ nối dùng apiv3 như cũ.
+            gocApi: self.HDT_DiaChiTendoo.gocApi(theHe),
+        })
         : null;
 }
 
@@ -478,6 +494,7 @@ async function dungCauNoi() {
         // KHÔNG nuốt lỗi: giữ lại lý do thật để tầng trên còn nói được cho
         // người dùng biết vì sao (tab đã đóng, chưa tải lại trang, …).
         guiToiTab: guiTab,
+        docUrlTab,
         truocMoiKhach: await taoMocDoiTaiKhoan(),
 
         // Tự mở tab Tendoo khi chưa có. Mở tab THẬT, nhìn thấy được: Chrome bóp
@@ -1264,11 +1281,14 @@ chrome.runtime.onMessage.addListener((tin, nguoiGui, traLoi) => {
     if (tin.loai === 'hdt-chup-giao-dien') {
         (async () => {
             try {
-                const cac = await chrome.tabs.query({ url: 'https://seller-v3.tendoo.vn/*' });
-                const tab = (cac || [])[0];
+                // Trang bán hàng trước (đúng tab mà lượt chạy sẽ dùng); không có
+                // thì trang Tendoo nào cũng được, như từ trước.
+                const DC = self.HDT_DiaChiTendoo;
+                const tab = await self.HDT_CauNoi.taoTimTab(chrome)()
+                    || ((await chrome.tabs.query({ url: DC.MAU_TAB_BAN_HANG })) || [])[0];
                 if (!tab) {
                     traLoi({ ok: false, thongBao: 'Chưa mở tab Tendoo nào. Hãy mở trang bán hàng '
-                        + '(seller-v3.tendoo.vn/sales/pos) rồi bấm lại.' });
+                        + `(${DC.urlPos()}) rồi bấm lại.` });
                     return;
                 }
                 const tra = await guiTab(tab.id, { loai: 'hdt-chup-giao-dien', tuyChon: {} });

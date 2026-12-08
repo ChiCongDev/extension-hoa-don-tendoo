@@ -30,9 +30,11 @@
 //     chịu chạy", không phải "hóa đơn vào nhầm chỗ".
 // ============================================================================
 
-const URL_POS = 'https://seller-v3.tendoo.vn/sales/pos';
-const LA_TRANG_DANG_NHAP = /id-v3\.tendoo\.vn.*signin/i;
-const LA_TRANG_POS = /seller-v3\.tendoo\.vn\/sales\/pos/i;
+const DiaChi = (typeof module !== 'undefined' && module.exports)
+    ? require('./diaChiTendoo') : globalThis.HDT_DiaChiTendoo;
+
+const URL_POS = DiaChi.urlPos();
+const { LA_TRANG_DANG_NHAP, LA_TRANG_POS, LA_TRANG_DA_VAO } = DiaChi;
 
 const MA = {
     XONG: 'XONG',
@@ -167,7 +169,7 @@ function taoBoDoiTaiKhoan(boi) {
         // trạng thái trước.
         //
         // Manifest chỉ nạp tendoo/nhanLenh.js (nơi DUY NHẤT trả lời tin
-        // 'hdt-xoa-trang-thai') vào seller-v3. Trang id-v3 chỉ có dangNhap.js,
+        // 'hdt-xoa-trang-thai') vào seller-v3/v4. Trang id-v3/v4 chỉ có dangNhap.js,
         // vốn chỉ trả lời đúng 'hdt-dang-nhap'. Nên hỏi ở đó là KHÔNG AI TRẢ
         // LỜI, máy kết luận "tab câm", tải lại tab vẫn ở trang đăng nhập nên
         // vẫn câm — và dừng hẳn.
@@ -194,7 +196,13 @@ function taoBoDoiTaiKhoan(boi) {
                 await taiLaiTab(tabId);
                 daTaiLai = true;
                 // Chờ tab về đúng trang bán hàng…
-                await doiTrang(tabId, (u) => LA_TRANG_POS.test(u), hanMs);
+                const den = await doiTrang(tabId,
+                    (u) => LA_TRANG_POS.test(u) || LA_TRANG_DANG_NHAP.test(u), hanMs);
+                // (…hoặc tải lại thì mới lộ ra là hết phiên, bị đá về trang đăng
+                // nhập: cùng cảnh với phép kiểm đầu hàm, đi đăng nhập luôn.)
+                if (den && LA_TRANG_DANG_NHAP.test(den)) {
+                    return { ok: true, boQua: 'DANG_O_TRANG_DANG_NHAP', daXoa: [] };
+                }
                 // …RỒI CHỜ TỚI KHI TAB THẬT SỰ TRẢ LỜI ĐƯỢC.
                 //
                 // ⚠️ "Trang đã tải xong" KHÔNG đồng nghĩa "đã có mã extension".
@@ -229,8 +237,12 @@ function taoBoDoiTaiKhoan(boi) {
                         : LA_TRANG_POS.test(String(url))
                             ? 'Tab đang ĐÚNG trang bán hàng nhưng chưa có mã extension — thường do '
                               + 'vừa tải lại extension. Hãy bấm F5 trên tab Tendoo rồi chạy lại.'
-                            : `Tab đang ở một trang khác (${url}) chứ không phải trang bán hàng `
-                              + 'Tendoo. Hãy mở đúng trang bán hàng rồi chạy lại.';
+                            // ⛔ Bỏ phần sau dấu ?: Tendoo v4 có lúc để MÃ ĐĂNG NHẬP ở
+                            // đó (?code=…), mà câu này được gửi ra Telegram.
+                            : DiaChi.nhacTheHeLa(url)
+                              || `Tab đang ở một trang khác (${String(url).split(/[?#]/)[0]}) `
+                                 + 'chứ không phải trang bán hàng Tendoo. Hãy mở đúng trang bán '
+                                 + 'hàng rồi chạy lại.';
             return {
                 ok: false, ma: MA.TAB_CAM,
                 thongBao: 'Tab Tendoo KHÔNG TRẢ LỜI'
@@ -258,11 +270,19 @@ function taoBoDoiTaiKhoan(boi) {
     }
 
     /**
+     * Trang bán hàng của ĐÚNG THẾ HỆ tab đang đứng. Mỗi thế hệ giữ phiên ở một
+     * tên miền riêng: vừa xóa phiên ở v3 mà lại mở v4 thì gặp phiên CŨ của v4.
+     */
+    const urlPosCuaTab = async (tabId) =>
+        DiaChi.urlPos(DiaChi.theHeCua(docUrlTab ? await docUrlTab(tabId) : ''));
+
+    /**
      * Đổi sang tài khoản của một khách.
      * @param {number} tabId
      * @param {{maKH:string, tenDangNhap:string, matKhau:string, maCuaHangMongDoi:string}} tk
+     * @param {boolean} [lamLai] đang làm lại vì Tendoo đẩy sang thế hệ khác — nội bộ
      */
-    async function doiSang(tabId, tk) {
+    async function doiSang(tabId, tk, lamLai = false) {
         if (!tk || !tk.tenDangNhap || !tk.matKhau) {
             return { ok: false, ma: MA.DANG_NHAP_LOI,
                      thongBao: 'Chưa có tài khoản/mật khẩu để đăng nhập — hãy mở kho trong popup.' };
@@ -283,7 +303,7 @@ function taoBoDoiTaiKhoan(boi) {
         if (!xoa.ok) return xoa;
 
         // ── 2. Tải lại -> ứng dụng tự đẩy sang trang đăng nhập ──────────────
-        await dieuHuongTab(tabId, URL_POS);
+        await dieuHuongTab(tabId, await urlPosCuaTab(tabId));
         const urlDangNhap = await doiTrang(tabId, (u) => LA_TRANG_DANG_NHAP.test(u), hanMs);
         if (!urlDangNhap) {
             // Không tới trang đăng nhập nghĩa là phiên cũ VẪN CÒN ở đâu đó.
@@ -310,9 +330,30 @@ function taoBoDoiTaiKhoan(boi) {
         }
 
         // ── 4. Đợi quay lại trang bán hàng ──────────────────────────────────
-        let urlPos = await doiTrang(tabId, (u) => LA_TRANG_POS.test(u), hanMs);
+        //
+        // ⚠️ HAI CHUYỆN TỪ KHI CÓ v4, nhìn thấy thật 07/12/2026:
+        //   · v3 đăng nhập xong quay về /sales/pos, còn v4 THẢ Ở /todo. Đứng ở
+        //     đó là đã vào rồi -> tự mở trang bán hàng ngay, đừng chờ hết hạn.
+        //   · đăng nhập ở v3 xong, Tendoo ĐẨY SANG v4 — nơi chưa có phiên, hoặc
+        //     còn phiên của khách khác. Không xử lý riêng thì hoặc chờ vô ích,
+        //     hoặc báo oan "sai tài khoản" rồi dừng cả loạt.
+        //     -> làm lại từ đầu trên thế hệ ấy, ĐÚNG MỘT LẦN. Vẫn nằm trước mọi
+        //     thao tác với giỏ hàng, và vẫn phải qua đủ bước đối chiếu.
+        const theHe = DiaChi.theHeCua(urlDangNhap);
+        const biDaySang = (u) => {
+            const t = DiaChi.theHeCua(u);
+            return t !== null && t !== theHe;
+        };
+        const lamLaiTrenTheHeKia = () => (lamLai
+            ? { ok: false, ma: MA.KHONG_QUAY_LAI_POS,
+                thongBao: 'Tendoo cứ đẩy tab qua lại giữa hai phiên bản nên không đứng yên được '
+                    + 'ở trang bán hàng. Đã dừng, CHƯA phát hành hóa đơn nào.' }
+            : doiSang(tabId, tk, true));
+        const toiNoi = (u) => LA_TRANG_POS.test(u) || biDaySang(u);
 
-        // ── THỬ LẠI MỘT LẦN: TỰ ĐƯA TAB VỀ TRANG BÁN HÀNG ───────────────────
+        let den = await doiTrang(tabId, (u) => toiNoi(u) || LA_TRANG_DA_VAO.test(u), hanMs);
+
+        // ── TỰ ĐƯA TAB VỀ TRANG BÁN HÀNG, MỘT LẦN ───────────────────────────
         //
         // ⚠️ CA HỎNG THẬT 21/08/2026, mốc 18:05: khách Trang Bé TB (8.795.000đ)
         // mất trắng vì «Đăng nhập xong nhưng không quay lại được trang bán
@@ -324,16 +365,19 @@ function taoBoDoiTaiKhoan(boi) {
         // tại. Đưa tab về đúng địa chỉ không thể sinh ra hóa đơn trùng.
         //
         // ⛔ TỐI ĐA MỘT LẦN. Đứng được tới đây nghĩa là bước đăng nhập đã xong.
-        if (!urlPos) {
+        if (!den || !toiNoi(den)) {
+            den = null;
             try {
-                await dieuHuongTab(tabId, URL_POS);
-                urlPos = await doiTrang(tabId, (u) => LA_TRANG_POS.test(u), hanMs);
+                await dieuHuongTab(tabId, DiaChi.urlPos(theHe));
+                den = await doiTrang(tabId, toiNoi, hanMs);
             } catch (e) { /* thất bại thì rơi xuống câu báo lỗi bên dưới */ }
         }
-        if (!urlPos) {
+        if (!den) {
+            const la = docUrlTab ? DiaChi.nhacTheHeLa(await docUrlTab(tabId)) : '';
             return { ok: false, ma: MA.KHONG_QUAY_LAI_POS,
                      thongBao: 'Đăng nhập xong nhưng không quay lại được trang bán hàng '
-                         + '(đã thử tự mở lại trang một lần). Tendoo hoặc mạng đang chậm.' };
+                         + '(đã thử tự mở lại trang một lần). '
+                         + (la || 'Tendoo hoặc mạng đang chậm.') };
         }
 
         // ── 4b. TẢI LẠI TRANG. Bước này BẮT BUỘC, đừng bỏ ───────────────────
@@ -349,14 +393,17 @@ function taoBoDoiTaiKhoan(boi) {
         // giây để phát hiện ra điều này.
         //
         // Tải lại = đúng như bấm F5: trang được tải tại /sales/pos, mã được chèn.
-        if (taiLaiTab) {
+        if (taiLaiTab && !biDaySang(den)) {
             await taiLaiTab(tabId);
-            const urlSauTai = await doiTrang(tabId, (u) => LA_TRANG_POS.test(u), hanMs);
-            if (!urlSauTai) {
+            den = await doiTrang(tabId, toiNoi, hanMs);
+            if (!den) {
                 return { ok: false, ma: MA.KHONG_QUAY_LAI_POS,
                          thongBao: 'Tải lại trang bán hàng sau khi đăng nhập không xong.' };
             }
         }
+
+        if (biDaySang(den)) return lamLaiTrenTheHeKia();
+
         // ── 5. ĐỐI CHIẾU — cửa chặn cuối, không có ngoại lệ ─────────────────
         // Hỏi lại tới khi trang trả lời được. KIÊN NHẪN ở đây KHÔNG nới lỏng
         // chốt chặn: vẫn phải khớp tuyệt đối mới đi tiếp, chỉ là cho trang đủ
@@ -364,6 +411,10 @@ function taoBoDoiTaiKhoan(boi) {
         const { maCuaHang, soLanHoi, soLanTabCam, soLanRong } =
             await docDanhTinhKienNhan(layDanhTinh, tabId,
                 { hanMs: hanDocMs, nhipMs: nhipDocMs, nghi });
+        // Bị đẩy đi TRONG LÚC đang hỏi thì câu trả lời vừa rồi không còn nói về
+        // trang sắp làm việc nữa — dù nó khớp hay không.
+        if (docUrlTab && biDaySang(await docUrlTab(tabId))) return lamLaiTrenTheHeKia();
+
         const mongDoi = String(tk.maCuaHangMongDoi || '').trim();
 
         if (!maCuaHang) {

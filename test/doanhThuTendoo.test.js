@@ -206,6 +206,20 @@ test('⭐⭐ cất rồi đọc lại được, và ghi XUỐNG ĐĨA thật', a
     assert.strictEqual(await KhoThe.taoKhoThe(kho).doc('c?ng'), the);
 });
 
+test('⭐⭐ thẻ nhớ mình do thế hệ Tendoo nào phát ra; không rõ thì null', async () => {
+    const kho = khoTam();
+    const the = theGia(Math.floor((Date.now() + 20 * 864e5) / 1000));
+    await KhoThe.taoKhoThe(kho).ghi('c?ng', the, 'v4');
+    await KhoThe.taoKhoThe(kho).ghi('ki?n', the);
+    const k = KhoThe.taoKhoThe(kho);
+    assert.deepStrictEqual(await k.docKemTheHe('c?ng'), { the, theHe: 'v4' });
+    assert.deepStrictEqual(await k.docKemTheHe('ki?n'), { the, theHe: null });
+    assert.strictEqual(await k.docKemTheHe('chua-co'), null);
+    // Thẻ mới đè lên thẻ cũ thì thế hệ của thẻ cũ phải mất theo.
+    await k.ghi('c?ng', the);
+    assert.strictEqual((await k.docKemTheHe('c?ng')).theHe, null, 'thẻ mới mang thế hệ của thẻ cũ');
+});
+
 test('⭐⭐ thẻ hỏng thì KHÔNG cất — cất vào chỉ để sau lôi ra rồi vứt', async () => {
     const k = KhoThe.taoKhoThe(khoTam());
     for (const x of ['', 'abc', null, 'a.b.c']) {
@@ -894,7 +908,7 @@ test('⭐⭐⭐ nền QUÉT ĐÚNG những ngày được truyền vào (ngayCan
  * Chạy một lượt quét QUA PHẦN NỀN THẬT, bắt lại mọi lời gọi ra ngoài: ngày
  * nào được hỏi Tendoo, và dòng nào được gửi về Sell.
  */
-async function chayQuetBatHet({ thePhat, tinQuet }) {
+async function chayQuetBatHet({ thePhat, tinQuet, theSan }) {
     const KhoMatKhau = require('../chung/khoMatKhau');
     const kho = await KhoMatKhau.taoKho();
     const mo = await KhoMatKhau.moKho(kho);
@@ -905,11 +919,14 @@ async function chayQuetBatHet({ thePhat, tinQuet }) {
         henGio: { bat: true, moc: [],
                   khach: [{ maKH: 'c?ng', tenKH: 'Công', batDoanhThuTendoo: true }] } };
     delete NEN.kho['hdt-kho-the'];
+    if (theSan) NEN.kho['hdt-kho-the'] = { the: { 'c?ng': theSan } };
     delete NEN.kho['hdt-quet-tendoo'];
     const ngayHoi = [];
+    const hoiO = [];
     let guiSell = null;
     globalThis.fetch = async (url, o) => {
         const u = String(url);
+        if (u.includes('tendoo.vn')) hoiO.push(new URL(u).host + ' ' + new URL(u).pathname);
         if (u.includes('/auth/login'))
             return { ok: true, status: 200, json: async () => ({ data: { access_token: thePhat } }) };
         if (u.includes('/invoices/summary')) {
@@ -929,8 +946,28 @@ async function chayQuetBatHet({ thePhat, tinQuet }) {
         delete globalThis.fetch; delete NEN.kho['hdt-kho-tai-khoan'];
         delete NEN.kho['hdt-kho-the']; delete NEN.kho[KHOA_CAI_DAT];
     }
-    return { ngayHoi, guiSell, traLoi };
+    return { ngayHoi, hoiO, guiSell, traLoi };
 }
+
+test('⭐⭐⭐ thẻ của thế hệ nào thì hỏi doanh thu ở API của thế hệ ấy', async () => {
+    const the = theGiaCo(Math.floor((Date.now() + 20 * 864e5) / 1000), { business_id: 'ch-1' });
+    const tinQuet = { loai: 'hdt-quet-tendoo-ngay', maKH: ['c?ng'],
+                      ngayCanLay: ['2026-07-01'], themHomNay: false };
+    const ghiLuc = Date.now();
+    for (const [theSan, may] of [
+        [{ the, ghiLuc, theHe: 'v4' }, 'apiv4.tendoo.vn'],
+        [{ the, ghiLuc, theHe: 'v3' }, 'apiv3.tendoo.vn'],
+        [{ the, ghiLuc }, 'apiv3.tendoo.vn'],             // thẻ cất từ bản trước
+    ]) {
+        const { hoiO } = await chayQuetBatHet({ theSan, tinQuet });
+        assert.deepStrictEqual(hoiO, [may + ' /e-invoice/v2/invoices/summary'],
+            'thẻ ' + (theSan.theHe || 'không ghi thế hệ'));
+    }
+    // Chưa có thẻ: đăng nhập qua API v3 rồi hỏi ở chính v3, y như trước.
+    const { hoiO } = await chayQuetBatHet({ thePhat: the, tinQuet });
+    assert.deepStrictEqual(hoiO, ['apiv3.tendoo.vn /user/v2/auth/login',
+                                  'apiv3.tendoo.vn /e-invoice/v2/invoices/summary']);
+});
 
 test('⭐⭐⭐ dòng gửi về Sell mang MÃ CỬA HÀNG đọc từ chính cái thẻ', async () => {
     // Không có mã cửa hàng thì Sell không biết hai khách dùng chung cửa hàng,
@@ -1448,7 +1485,7 @@ test('⭐⭐ phiên bản đã tăng so với bản ĐÃ GIAO gần nhất', () 
     //  · so bằng CHUỖI — '2.100.0' > '2.40.0' lại ra SAI vì so từng ký tự.
     // Mốc là bản đã giao cho chủ dự án gần nhất. Mỗi lần giao bản mới thì nâng
     // mốc này lên đúng số vừa giao.
-    const DA_GIAO = '2.41.0';
+    const DA_GIAO = '2.42.0';
     const so = (v) => String(v).split('.').map(Number);
     const [a, b, c] = so(JSON.parse(doc('manifest.json')).version);
     const [x, y, z] = so(DA_GIAO);

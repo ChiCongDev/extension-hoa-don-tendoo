@@ -9,9 +9,9 @@
 (function () {
 
 // ============================================================================
-//  ĐĂNG NHẬP TENDOO — điều khiển form trên id-v3.tendoo.vn
+//  ĐĂNG NHẬP TENDOO — điều khiển form trên id-v3.tendoo.vn và id-v4.tendoo.vn
 //
-//  Selector lấy từ quan sát thật ngày 2026-08-10:
+//  Selector lấy từ quan sát thật ngày 2026-08-10, v4 vẫn y nguyên (2026-12-07):
 //    #phone_login_form_phone_number   ô số điện thoại
 //    #phone_login_form_pwd            ô mật khẩu
 //    <button> có chữ ĐÚNG BẰNG "Đăng nhập"

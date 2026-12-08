@@ -32,6 +32,9 @@
 //   4. Lỗi nghiêm trọng (sai tài khoản, captcha) -> DỪNG CẢ LOẠT.
 // ============================================================================
 
+const DiaChi = (typeof module !== 'undefined' && module.exports)
+    ? require('./diaChiTendoo') : globalThis.HDT_DiaChiTendoo;
+
 const LOAI_TIN = {
     TAO_HOA_DON: 'hdt-tao-hoa-don',      // Sell -> nền
     XU_LY_KHACH: 'hdt-xu-ly-khach',      // nền -> Tendoo
@@ -55,10 +58,12 @@ const LY_DO = {
  * @param {(tabId:number, tin:object)=>Promise<object>} phuThuoc.guiToiTab
  * @param {object} phuThuoc.so        sổ ghi dấu đã nạp
  * @param {object} phuThuoc.hangDoi   hàng đợi đã dựng trên sổ đó
+ * @param {(tabId:number)=>Promise<string|null>} [phuThuoc.docUrlTab] tab đang ở địa chỉ nào
  */
 function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
-                     moTab, dongTab, nghi }) {
+                     moTab, dongTab, nghi, docUrlTab }) {
     const cho = nghi || (ms => new Promise(r => setTimeout(r, ms)));
+    const urlCuaTab = async (tabId) => String((docUrlTab && await docUrlTab(tabId)) || '');
     let dangChay = false;
 
     // Nhịp chờ trước khi hỏi lại trạng thái giỏ. React dựng lại đơn hàng dở
@@ -97,7 +102,7 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
                 return {
                     dung: true, ly_do: LY_DO.KHONG_CO_TAB,
                     thongBao: 'Không mở được trang bán hàng Tendoo. Hãy tự mở '
-                        + 'seller-v3.tendoo.vn/sales/pos rồi thử lại.',
+                        + DiaChi.urlPos() + ' rồi thử lại.',
                 };
             }
 
@@ -111,12 +116,28 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
             // làm họ đợi vô ích khi tab đó đang giữ code bản cũ.
             const soLanHoi = taMoTab ? 40 : 1;
             let sanSang = null;
+            // ⚠️ TAB BỊ TENDOO ĐÁ VỀ TRANG ĐĂNG NHẬP thì ĐI TIẾP, đừng bảo F5.
+            //
+            // Trang đăng nhập không có ai trả lời "sẵn sàng", hỏi bao nhiêu cũng
+            // thế — mà máy thì có sẵn tài khoản và biết tự đăng nhập (việc của
+            // `truocMoiKhach`, ngay dưới). Bản cũ lọt qua được chỉ nhờ may, khi
+            // trang bán hàng kịp trả lời một câu trước lúc bị đá đi. Lần chạy ĐẦU
+            // TIÊN sau khi Tendoo lên v4 rơi đúng vào cảnh này: v4 chưa có phiên.
+            let canDangNhap = false;
             for (let i = 0; i < soLanHoi; i++) {
                 sanSang = await guiToiTab(tab.id, { loai: LOAI_TIN.HOI_SAN_SANG });
                 if (sanSang && sanSang.sanSang) break;
+                canDangNhap = !!truocMoiKhach
+                    && DiaChi.LA_TRANG_DANG_NHAP.test(await urlCuaTab(tab.id));
+                if (canDangNhap) break;
                 if (i < soLanHoi - 1) await cho(1000);
             }
-            if (!sanSang || !sanSang.sanSang) {
+            if (!canDangNhap && (!sanSang || !sanSang.sanSang)) {
+                const theHeLa = DiaChi.nhacTheHeLa(await urlCuaTab(tab.id));
+                if (theHeLa) {
+                    return { dung: true, ly_do: LY_DO.TAB_CHUA_SAN_SANG,
+                             thongBao: theHeLa + ' Đã DỪNG, chưa phát hành hóa đơn nào.' };
+                }
                 const thieu = (sanSang && sanSang.thieu) || [];
                 // ⚠️ GIAO DIỆN MỚI CỦA TENDOO — nói thẳng, đừng để lẫn vào câu
                 // "nạp thiếu bộ phận" rồi bắt người dùng bấm F5 mãi không xong.
@@ -130,7 +151,7 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
                             + String(moi).split(':')[1] + '). Extension chưa hỗ trợ giao diện này '
                             + 'nên đã DỪNG, chưa phát hành hóa đơn nào — chạy tiếp trên giao diện '
                             + 'lạ có thể ra hóa đơn sai. Hãy mở '
-                            + 'https://seller-v3.tendoo.vn/sales/pos (bản cũ) rồi chạy lại; '
+                            + DiaChi.urlPos() + ' (bản cũ, /sales/pos) rồi chạy lại; '
                             + 'nếu Tendoo đã bỏ hẳn bản cũ thì extension cần được cập nhật.',
                     };
                 }
@@ -162,7 +183,11 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
             // ⚠️ CHỈ HỎI LẠI KHI LẦN ĐẦU NÓI "TRỐNG". Đó là câu trả lời DUY NHẤT
             // có thể sai theo hướng nguy hiểm — nghe "có hàng" thì đã đúng rồi,
             // hỏi thêm chỉ tốn thời gian đúng vào lúc xấu nhất.
-            if (sanSang.gioTrong !== false) {
+            //
+            // Chưa đăng nhập thì chưa có giỏ nào để xem: bỏ qua hai phép kiểm giỏ
+            // dưới đây. Không hở ra gì — đăng nhập xong, trang bán hàng vẫn tự
+            // kiểm "giỏ phải trống" trước khi bỏ món đầu tiên (boVaoGio).
+            if (!canDangNhap && sanSang.gioTrong !== false) {
                 await cho(NHIP_XAC_NHAN_GIO_MS);
                 const lai = await guiToiTab(tab.id, { loai: LOAI_TIN.HOI_SAN_SANG });
                 // Câu sau chỉ được thay câu trước khi nó CÒN HỢP LỆ. Tab tắt
@@ -174,7 +199,7 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
             // Chặn NGAY ở đây, trước khi xếp hàng đợi. Để lỗi rơi vào khách đầu
             // tiên thì sổ đã có lệnh lỗi, và người dùng phải đọc lỗi lồng trong
             // kết quả thay vì thấy ngay lúc bấm.
-            if (sanSang.gioTrong === false) {
+            if (!canDangNhap && sanSang.gioTrong === false) {
                 // Thử TỰ DỌN trước khi từ chối. Trang POS chỉ dọn nếu giỏ đó đúng
                 // là do chính máy để lại (đối chiếu dấu giỏ) — hàng người dùng tự
                 // chọn thì nó từ chối, và mình chuyển nguyên lời từ chối ra ngoài.
@@ -273,7 +298,7 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
  * ⚠️ Chấp nhận `/sales/pos`, `/sales/pos/`, kèm `?...` hoặc `#...`.
  * TỪ CHỐI `/sales/pos-v2` và mọi biến thể khác.
  */
-const LA_POS_CU = /^https:\/\/seller-v3\.tendoo\.vn\/sales\/pos(?:[/?#]|$)/i;
+const LA_POS_CU = new RegExp(DiaChi.LA_TRANG_POS.source + '(?:[/?#]|$)', 'i');
 
 /**
  * Tìm tab Tendoo để làm việc.
@@ -290,7 +315,7 @@ const LA_POS_CU = /^https:\/\/seller-v3\.tendoo\.vn\/sales\/pos(?:[/?#]|$)/i;
  * thì tầng trên tự mở một tab `/sales/pos` đúng chuẩn và chạy tiếp; trả bừa thì
  * cả lượt dừng trong khi vấn đề chỉ là chọn nhầm tab.
  */
-function taoTimTab(chromeApi, mau = 'https://seller-v3.tendoo.vn/sales/pos*') {
+function taoTimTab(chromeApi, mau = DiaChi.MAU_TAB_POS) {
     return async function timTabTendoo() {
         if (!chromeApi || !chromeApi.tabs || !chromeApi.tabs.query) return null;
         const cac = await chromeApi.tabs.query({ url: mau });
@@ -301,8 +326,12 @@ function taoTimTab(chromeApi, mau = 'https://seller-v3.tendoo.vn/sales/pos*') {
         const dungDuoc = cac.filter(t => !t.url || LA_POS_CU.test(String(t.url)));
         if (!dungDuoc.length) return null;
 
-        // Ưu tiên tab đang hiện, để người dùng nhìn thấy máy làm gì.
-        return dungDuoc.find(t => t.active) || dungDuoc[0];
+        // Có cả tab v3 lẫn v4 thì dùng v4: trang v3 có thể bị Tendoo đẩy đi bất cứ
+        // lúc nào. Cùng thế hệ thì ưu tiên tab đang hiện, để người dùng nhìn thấy
+        // máy làm gì.
+        const moiNhat = dungDuoc.filter(t => DiaChi.theHeCua(t.url) === DiaChi.CAC_THE_HE[0]);
+        const chon = moiNhat.length ? moiNhat : dungDuoc;
+        return chon.find(t => t.active) || chon[0];
     };
 }
 

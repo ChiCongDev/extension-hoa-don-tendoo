@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Hoa don dien tu Tendoo - Sell",
-  "version": "2.42.0",
+  "version": "2.43.0",
   "description": "Tao hoa don dien tu tren Tendoo tu bao cao khach hang cua Sell. BAN 2.0: BO HAN KHOA MO - khai bao xong la chay duoc ngay, khong phai go lai sau khi mo Chrome hay tai lai extension. Doi lai: ai mo duoc ho so Chrome tren may nay la doc duoc mat khau Tendoo cua moi khach. Cong tac tu bam Thanh toan MAC DINH TAT - khi tat thi CHUA bam, CHUA tao hoa don nao.",
   "permissions": [
     "storage",
@@ -15,6 +15,9 @@
     "https://seller-v3.tendoo.vn/*",
     "https://id-v3.tendoo.vn/*",
     "https://apiv3.tendoo.vn/*",
+    "https://seller-v4.tendoo.vn/*",
+    "https://id-v4.tendoo.vn/*",
+    "https://apiv4.tendoo.vn/*",
     "https://api.telegram.org/*"
   ],
   "content_scripts": [
@@ -52,13 +55,15 @@
     },
     {
       "matches": [
-        "https://seller-v3.tendoo.vn/*"
+        "https://seller-v3.tendoo.vn/*",
+        "https://seller-v4.tendoo.vn/*"
       ],
       "js": [
         "chung/nhipDo.js",
         "chung/ghepTien.js",
         "chung/chiaHoaDon.js",
         "chung/caiDat.js",
+        "chung/diaChiTendoo.js",
         "tendoo/danhTinh.js",
         "tendoo/docSanPham.js",
         "tendoo/boNoi.js",
@@ -76,7 +81,8 @@
     },
     {
       "matches": [
-        "https://id-v3.tendoo.vn/*"
+        "https://id-v3.tendoo.vn/*",
+        "https://id-v4.tendoo.vn/*"
       ],
       "js": [
         "chung/nhipDo.js",

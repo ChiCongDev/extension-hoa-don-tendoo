@@ -8,6 +8,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const { test, ghiChu, chay } = require('./chay');
+const DiaChi = require('../chung/diaChiTendoo');
 
 const GOC = path.join(__dirname, '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(GOC, 'manifest.json'), 'utf8'));
@@ -57,11 +58,13 @@ test('file popup được manifest trỏ tới có thật', () => {
 
 ghiChu('— Quyền: chỉ xin đúng thứ cần —');
 
-test('có quyền với 3 tên miền Tendoo đã quan sát', () => {
-    const q = manifest.host_permissions.join(' ');
-    for (const mien of ['seller-v3.tendoo.vn', 'id-v3.tendoo.vn', 'apiv3.tendoo.vn']) {
-        assert.ok(q.includes(mien), `thiếu quyền với ${mien}`);
-    }
+test('⭐⭐ quyền Tendoo: ĐÚNG 3 tên miền của mỗi thế hệ đã khai, không thiếu không thừa', () => {
+    // Thiếu: cả thế hệ ấy hỏng (03/12/2026 Tendoo lên v4 là mọi lượt đều chết).
+    // Thừa, hay gộp thành *.tendoo.vn: máy chạy được trên trang chưa ai kiểm.
+    const can = DiaChi.CAC_THE_HE.flatMap(v =>
+        [`seller-${v}`, `id-${v}`, `api${v}`].map(ten => `https://${ten}.tendoo.vn/*`));
+    const dangXin = manifest.host_permissions.filter(h => h.includes('tendoo'));
+    assert.deepStrictEqual([...dangXin].sort(), [...can].sort());
 });
 
 test('có quyền với trang báo cáo của Sell', () => {
@@ -402,18 +405,46 @@ test('⭐ content script phủ CẢ trang /callback, không chỉ /sales/pos', (
         const mau = m.split('*').map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*');
         return new RegExp('^' + mau + '$').test(url);
     });
-    assert.ok(phu('https://seller-v3.tendoo.vn/sales/pos'), 'không phủ trang bán hàng');
-    assert.ok(phu('https://seller-v3.tendoo.vn/callback?step=success&callback=/sales/pos'),
-        '❌ không phủ /callback — đúng lỗi đã gặp');
+    for (const v of DiaChi.CAC_THE_HE) {
+        assert.ok(phu(`https://seller-${v}.tendoo.vn/sales/pos`), `${v}: không phủ trang bán hàng`);
+        assert.ok(phu(`https://seller-${v}.tendoo.vn/callback?step=success&callback=/sales/pos`),
+            `❌ ${v}: không phủ /callback — đúng lỗi đã gặp`);
+    }
 });
 
-test('⭐ mở rộng CHỈ trong seller-v3, KHÔNG lan sang tên miền khác', () => {
-    const cs = manifest.content_scripts.find(c => c.matches.some(m => m.includes('seller-v3')));
-    for (const m of cs.matches) {
-        assert.ok(m.startsWith('https://seller-v3.tendoo.vn/'), 'match lan ra ngoài: ' + m);
+/** Những trang được chèn file `tep`, gộp mọi nhóm. */
+const noiChen = (tep) => manifest.content_scripts
+    .filter(c => c.js.includes(tep)).flatMap(c => c.matches).sort();
+
+test('⭐⭐ mã ĐIỀU KHIỂN TRANG BÁN HÀNG chỉ chèn vào seller-*, đúng các thế hệ đã khai', () => {
+    assert.deepStrictEqual(noiChen('tendoo/nhanLenh.js'),
+        DiaChi.CAC_THE_HE.map(v => `https://seller-${v}.tendoo.vn/*`).sort());
+});
+
+test('⭐⭐⭐ mã GÕ MẬT KHẨU chỉ chèn vào id-*, đúng các thế hệ đã khai', () => {
+    assert.deepStrictEqual(noiChen('tendoo/dangNhap.js'),
+        DiaChi.CAC_THE_HE.map(v => `https://id-${v}.tendoo.vn/*`).sort());
+});
+
+test('⭐⭐ file địa chỉ Tendoo nạp TRƯỚC mọi file dùng tới nó', () => {
+    // Nạp sau thì nó là undefined, và ở trang bán hàng chỉ nổ đúng lúc đọc tài
+    // khoản — không có bài kiểm nào khác thấy, vì trong Node các file tự require.
+    const DC = 'chung/diaChiTendoo.js';
+    const nen = /importScripts\(([\s\S]*?)\n\);/.exec(maNenChung)[1];
+    const danhSach = [
+        ['tiến trình nền', [...nen.matchAll(/'([^']+\.js)'/g)].map(m => m[1])],
+        ...manifest.content_scripts.map(c => [c.matches[0], c.js]),
+    ];
+    let daSoi = 0;
+    for (const [ten, cac] of danhSach) {
+        cac.forEach((tep, i) => {
+            if (tep === DC || !/globalThis\.HDT_DiaChiTendoo/.test(
+                fs.readFileSync(path.join(GOC, tep), 'utf8'))) return;
+            daSoi++;
+            assert.ok(cac.slice(0, i).includes(DC), `${ten}: ${tep} nạp trước ${DC}`);
+        });
     }
-    // Vẫn nằm trong quyền đã xin từ trước, không phải quyền mới.
-    assert.ok(manifest.host_permissions.includes('https://seller-v3.tendoo.vn/*'));
+    assert.ok(daSoi >= 4, `chỉ soi được ${daSoi} file — phép dò hỏng, đừng tin là xanh`);
 });
 
 test('⭐ mở rộng phạm vi thì phải có chốt "chỉ làm việc ở trang bán hàng"', () => {

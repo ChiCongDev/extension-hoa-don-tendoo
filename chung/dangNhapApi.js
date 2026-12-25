@@ -35,7 +35,13 @@
 // mã trang Tendoo cũng thấy. Đặt ở đây để đăng nhập bằng API tự chủ được.
 const OTP_SECRET_KEY = 'YrMjl2hou0Jp59EzxlNYqGYQRTZe4u7b';
 const DUONG_DANG_NHAP = '/user/v2/auth/login';
-const GOC_API = 'https://apiv3.tendoo.vn';
+// Tendoo v4 (quan sát 25/12/2026 từ mã công khai của id-v4 và seller-v4): đăng
+// nhập trả về một MÃ dùng một lần (`data.code`), rồi trang bán hàng đem mã ấy
+// đổi lấy thẻ ở đường này. Bản trước chỉ biết chờ `data.access_token`.
+const DUONG_DOI_MA = '/user/v2/auth/exchange-code';
+// Thẻ lấy ở thế hệ nào thì phải đọc số ở API thế hệ ấy -> `dangNhap` trả kèm theHe.
+const THE_HE = 'v4';
+const GOC_API = `https://api${THE_HE}.tendoo.vn`;
 const PLATFORM = 'pro_web';        // giá trị của seller (PRO_WEB) trong mã Tendoo
 const HAN_CHO_MS = 30000;          // Ranh giới 5: không chờ mãi
 
@@ -73,6 +79,8 @@ const MA = {
     MAT_MANG: 'MAT_MANG',
     MAY_CHU_LOI: 'MAY_CHU_LOI',
     KHONG_CO_THE: 'KHONG_CO_THE_TRONG_PHAN_HOI',
+    DOI_CACH_MA_HOA: 'DOI_CACH_MA_HOA',
+    DOI_MA_HONG: 'DOI_MA_HONG',
 };
 
 // Lời giải thích cố định — KHÔNG dán nguyên văn lỗi máy chủ (có thể mang theo
@@ -83,7 +91,65 @@ const LOI_DE_HIEU = {
     [MA.QUA_HAN]: 'Tendoo không trả lời kịp khi đăng nhập.',
     [MA.MAT_MANG]: 'Không nối được tới Tendoo để đăng nhập.',
     [MA.MAY_CHU_LOI]: 'Tendoo báo lỗi khi đăng nhập.',
-    [MA.KHONG_CO_THE]: 'Đăng nhập xong nhưng Tendoo không trả về thẻ.',
+    [MA.KHONG_CO_THE]: 'Đăng nhập xong nhưng Tendoo không trả về thẻ — có thể Tendoo đã đổi cách đăng nhập, extension cần được cập nhật.',
+    [MA.DOI_CACH_MA_HOA]: 'Tendoo không đọc được mật khẩu extension gửi — Tendoo đã đổi cách mã hóa, extension cần được cập nhật.',
+    [MA.DOI_MA_HONG]: 'Đăng nhập được nhưng Tendoo không chịu đổi mã lấy thẻ.',
+};
+
+const hong = (ma, them) => ({ ok: false, ma, thongBao: LOI_DE_HIEU[ma] + (them || '') });
+
+/** Mã lỗi Tendoo ghi trong thân phản hồi ('ASILA04'). Chỉ nhận mã gọn gàng. */
+function maLoiTendoo(json) {
+    const c = json && (json.code || (json.error && json.error.code));
+    return typeof c === 'string' && /^[A-Z0-9_-]{2,20}$/i.test(c) ? c.toUpperCase() : '';
+}
+
+/**
+ * Gửi một yêu cầu POST có hạn chờ (Ranh giới 5), tính cả lúc đọc thân.
+ * @returns {Promise<{status:number, duoc:boolean, json:any} | {hong:object}>}
+ */
+async function gui(goiMang, url, than, appPlatform) {
+    const boHuy = new AbortController();
+    const hen = setTimeout(() => boHuy.abort(), HAN_CHO_MS);
+    try {
+        const r = await goiMang(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'app-platform': appPlatform,
+            },
+            body: JSON.stringify(than),
+            signal: boHuy.signal,
+        });
+        let json = null;
+        try {
+            json = await r.json();
+        } catch (e) {
+            if (e && e.name === 'AbortError') throw e;
+        }
+        return { status: r.status, duoc: r.ok, json };
+    } catch (e) {
+        return { hong: hong(e && e.name === 'AbortError' ? MA.QUA_HAN : MA.MAT_MANG) };
+    } finally {
+        clearTimeout(hen);
+    }
+}
+
+/** Vì sao Tendoo từ chối bước đăng nhập. ⛔ Không dán nguyên văn lời máy chủ. */
+function loiDangNhap({ status, json }) {
+    const maLoi = maLoiTendoo(json);
+    // PSID02 "không thể giải mã mật khẩu": lỗi của extension, ĐỪNG bảo người
+    // dùng khai lại mật khẩu — họ khai lại trăm lần cũng vậy.
+    if (maLoi.startsWith('PSID')) return hong(MA.DOI_CACH_MA_HOA);
+    const biTuChoi = status === 400 || status === 401 || status === 404;
+    if (biTuChoi && (!maLoi || maLoi.startsWith('ASILA'))) return hong(MA.SAI_TAI_KHOAN);
+    return hong(MA.MAY_CHU_LOI, ` (mã ${maLoi || status})`);
+}
+
+const theTrong = (json) => {
+    const the = json && json.data && json.data.access_token;
+    return the && typeof the === 'string' ? the : null;
 };
 
 /**
@@ -96,7 +162,8 @@ const LOI_DE_HIEU = {
  * @param {SubtleCrypto} [p.subtle]
  * @param {typeof fetch} [p.goiMang]
  * @param {string} [p.gocApi]
- * @returns {Promise<{ok:true, the:string} | {ok:false, ma:string, thongBao:string}>}
+ * @returns {Promise<{ok:true, the:string, theHe:string}
+ *                  | {ok:false, ma:string, thongBao:string}>}
  *
  * ⛔ Giá trị `the` trả về là BÍ MẬT. `thongBao` thì AN TOÀN để hiện.
  */
@@ -105,7 +172,7 @@ async function dangNhap(p) {
     const matKhau = String((p && p.matKhau) || '');
     const deviceId = String((p && p.deviceId) || '').trim() || 'hdt-extension';
     if (!tenDangNhap || !matKhau) {
-        return { ok: false, ma: MA.THIEU, thongBao: LOI_DE_HIEU[MA.THIEU] };
+        return hong(MA.THIEU);
     }
 
     const subtle = (p && p.subtle)
@@ -130,53 +197,26 @@ async function dangNhap(p) {
         pwd,
     };
 
-    const boHuy = new AbortController();
-    const hen = setTimeout(() => boHuy.abort(), HAN_CHO_MS);
-    let phanHoi;
-    try {
-        phanHoi = await goiMang(gocApi + DUONG_DANG_NHAP, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'app-platform': 'Addy',
-            },
-            body: JSON.stringify(than),
-            signal: boHuy.signal,
-        });
-    } catch (e) {
-        if (e && e.name === 'AbortError') {
-            return { ok: false, ma: MA.QUA_HAN, thongBao: LOI_DE_HIEU[MA.QUA_HAN] };
-        }
-        return { ok: false, ma: MA.MAT_MANG, thongBao: LOI_DE_HIEU[MA.MAT_MANG] };
-    } finally {
-        clearTimeout(hen);
-    }
+    const vao = await gui(goiMang, gocApi + DUONG_DANG_NHAP, than, 'Addy');
+    if (vao.hong) return vao.hong;
+    if (!vao.duoc) return loiDangNhap(vao);
 
-    // 400/401/404 khi đăng nhập gần như luôn là sai tài khoản/mật khẩu.
-    if (phanHoi.status === 400 || phanHoi.status === 401 || phanHoi.status === 404) {
-        return { ok: false, ma: MA.SAI_TAI_KHOAN, thongBao: LOI_DE_HIEU[MA.SAI_TAI_KHOAN] };
+    // Máy chủ trả thẻ ngay thì dùng luôn; trả mã một lần thì đem đổi.
+    let the = theTrong(vao.json);
+    const maDoi = vao.json && vao.json.data && vao.json.data.code;
+    if (!the && maDoi && typeof maDoi === 'string') {
+        // ⛔ `maDoi` cũng là BÍ MẬT: ai cầm nó trước mình là lấy được thẻ.
+        const doi = await gui(goiMang, gocApi + DUONG_DOI_MA, { code: maDoi }, 'web');
+        if (doi.hong) return doi.hong;
+        if (!doi.duoc) return hong(MA.DOI_MA_HONG, ` (mã ${maLoiTendoo(doi.json) || doi.status})`);
+        the = theTrong(doi.json);
     }
-    if (!phanHoi.ok) {
-        return { ok: false, ma: MA.MAY_CHU_LOI, thongBao: LOI_DE_HIEU[MA.MAY_CHU_LOI] };
-    }
-
-    let json;
-    try {
-        json = await phanHoi.json();
-    } catch (e) {
-        return { ok: false, ma: MA.MAY_CHU_LOI, thongBao: LOI_DE_HIEU[MA.MAY_CHU_LOI] };
-    }
-    // Thẻ nằm ở body.data.access_token (quan sát từ hàm wy của Tendoo).
-    const the = json && json.data && json.data.access_token;
-    if (!the || typeof the !== 'string') {
-        return { ok: false, ma: MA.KHONG_CO_THE, thongBao: LOI_DE_HIEU[MA.KHONG_CO_THE] };
-    }
-    return { ok: true, the };
+    if (!the) return hong(MA.KHONG_CO_THE);
+    return { ok: true, the, theHe: THE_HE };
 }
 
 const API = { dangNhap, maHoaMatKhau, MA, LOI_DE_HIEU,
-              OTP_SECRET_KEY, DUONG_DANG_NHAP, PLATFORM };
+              OTP_SECRET_KEY, DUONG_DANG_NHAP, DUONG_DOI_MA, PLATFORM };
 
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 globalThis.HDT_DangNhapApi = API;

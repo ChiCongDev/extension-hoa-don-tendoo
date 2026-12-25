@@ -908,7 +908,7 @@ test('⭐⭐⭐ nền QUÉT ĐÚNG những ngày được truyền vào (ngayCan
  * Chạy một lượt quét QUA PHẦN NỀN THẬT, bắt lại mọi lời gọi ra ngoài: ngày
  * nào được hỏi Tendoo, và dòng nào được gửi về Sell.
  */
-async function chayQuetBatHet({ thePhat, tinQuet, theSan }) {
+async function chayQuetBatHet({ thePhat, tinQuet, theSan, dangNhapHong, theV4 }) {
     const KhoMatKhau = require('../chung/khoMatKhau');
     const kho = await KhoMatKhau.taoKho();
     const mo = await KhoMatKhau.moKho(kho);
@@ -923,13 +923,20 @@ async function chayQuetBatHet({ thePhat, tinQuet, theSan }) {
     delete NEN.kho['hdt-quet-tendoo'];
     const ngayHoi = [];
     const hoiO = [];
+    const thanTong = [];
     let guiSell = null;
     globalThis.fetch = async (url, o) => {
         const u = String(url);
         if (u.includes('tendoo.vn')) hoiO.push(new URL(u).host + ' ' + new URL(u).pathname);
+        if (u.includes('/auth/login') && dangNhapHong)
+            return { ok: false, status: 400, json: async () => ({ code: dangNhapHong }) };
         if (u.includes('/auth/login'))
-            return { ok: true, status: 200, json: async () => ({ data: { access_token: thePhat } }) };
+            return { ok: true, status: 200, json: async () => ({
+                data: theV4 ? { code: 'ma-mot-lan' } : { access_token: thePhat } }) };
+        if (u.includes('/auth/exchange-code'))
+            return { ok: true, status: 200, json: async () => ({ data: { access_token: theV4 } }) };
         if (u.includes('/invoices/summary')) {
+            thanTong.push(JSON.parse(o.body));
             ngayHoi.push(JSON.parse(o.body).start_time);
             return { ok: true, status: 200, json: async () => PHAN_HOI_THAT };
         }
@@ -946,7 +953,7 @@ async function chayQuetBatHet({ thePhat, tinQuet, theSan }) {
         delete globalThis.fetch; delete NEN.kho['hdt-kho-tai-khoan'];
         delete NEN.kho['hdt-kho-the']; delete NEN.kho[KHOA_CAI_DAT];
     }
-    return { ngayHoi, hoiO, guiSell, traLoi };
+    return { ngayHoi, hoiO, thanTong, guiSell, traLoi };
 }
 
 test('⭐⭐⭐ thẻ của thế hệ nào thì hỏi doanh thu ở API của thế hệ ấy', async () => {
@@ -957,16 +964,108 @@ test('⭐⭐⭐ thẻ của thế hệ nào thì hỏi doanh thu ở API của t
     for (const [theSan, may] of [
         [{ the, ghiLuc, theHe: 'v4' }, 'apiv4.tendoo.vn'],
         [{ the, ghiLuc, theHe: 'v3' }, 'apiv3.tendoo.vn'],
-        [{ the, ghiLuc }, 'apiv3.tendoo.vn'],             // thẻ cất từ bản trước
     ]) {
-        const { hoiO } = await chayQuetBatHet({ theSan, tinQuet });
-        assert.deepStrictEqual(hoiO, [may + ' /e-invoice/v2/invoices/summary'],
-            'thẻ ' + (theSan.theHe || 'không ghi thế hệ'));
+        const { hoiO, thanTong } = await chayQuetBatHet({ theSan, tinQuet });
+        assert.deepStrictEqual(hoiO, [may + ' /e-invoice/v2/invoices/summary'], 'thẻ ' + theSan.theHe);
+        // v4 phải xin TẤT CẢ chi nhánh như trang Tendoo; v3 giữ nguyên lời gọi cũ.
+        const v4 = theSan.theHe === 'v4';
+        assert.strictEqual(thanTong[0].all_branches, v4 ? true : undefined);
+        assert.deepStrictEqual(thanTong[0].branch_ids, v4 ? [] : undefined);
     }
-    // Chưa có thẻ: đăng nhập qua API v3 rồi hỏi ở chính v3, y như trước.
-    const { hoiO } = await chayQuetBatHet({ thePhat: the, tinQuet });
-    assert.deepStrictEqual(hoiO, ['apiv3.tendoo.vn /user/v2/auth/login',
-                                  'apiv3.tendoo.vn /e-invoice/v2/invoices/summary']);
+});
+
+const DUONG_V4 = ['apiv4.tendoo.vn /user/v2/auth/login',
+                  'apiv4.tendoo.vn /user/v2/auth/exchange-code',
+                  'apiv4.tendoo.vn /e-invoice/v2/invoices/summary'];
+const HAN_XA = () => Math.floor((Date.now() + 20 * 864e5) / 1000);
+const QUET_MOT_NGAY = { loai: 'hdt-quet-tendoo-ngay', maKH: ['c?ng'],
+                        ngayCanLay: ['2026-07-01'], themHomNay: false };
+
+test('⭐⭐⭐ v4: đăng nhập nhận MÃ, đổi lấy thẻ, rồi đọc số — tất cả ở apiv4', async () => {
+    const theV4 = theGiaCo(HAN_XA(), { business_id: 'ch-1' });
+    const { hoiO, guiSell } = await chayQuetBatHet({ theV4, tinQuet: QUET_MOT_NGAY });
+    assert.deepStrictEqual(hoiO, DUONG_V4);
+    assert.strictEqual(guiSell.ban_ghi[0].loi, undefined);
+    assert.ok(guiSell.ban_ghi[0].doanh_thu_truoc_thue > 0, 'không có số gửi về Sell');
+    assert.ok(!JSON.stringify(guiSell).includes('ma-mot-lan'), 'rò mã đăng nhập sang Sell');
+    assert.ok(!JSON.stringify(guiSell).includes(theV4), 'rò thẻ sang Sell');
+});
+
+test('⭐⭐⭐ thẻ cũ KHÔNG RÕ thế hệ: đổi sang thẻ v4; đăng nhập hỏng thì vẫn dùng thẻ cũ', async () => {
+    const theSan = { the: theGiaCo(HAN_XA(), { business_id: 'ch-1' }), ghiLuc: Date.now() };
+    const theV4 = theGiaCo(HAN_XA() + 5, { business_id: 'ch-1' });
+    const a = await chayQuetBatHet({ theSan, theV4, tinQuet: QUET_MOT_NGAY });
+    assert.deepStrictEqual(a.hoiO, DUONG_V4, 'thẻ v3 còn hạn giữ cột hỏng thêm cả tháng');
+    const b = await chayQuetBatHet({ theSan, dangNhapHong: 'ASILA04', tinQuet: QUET_MOT_NGAY });
+    assert.deepStrictEqual(b.hoiO, [DUONG_V4[0], 'apiv3.tendoo.vn /e-invoice/v2/invoices/summary']);
+});
+
+test('⭐⭐⭐ đăng nhập hỏng -> cột trên Sell nói ĐÚNG lý do', async () => {
+    for (const [ma, mau] of [['ASILA04', /khai báo lại/], ['PSID02', /cần được cập nhật/],
+                             ['LA99', /LA99/]]) {
+        const { guiSell } = await chayQuetBatHet({ dangNhapHong: ma, tinQuet: QUET_MOT_NGAY });
+        assert.match(guiSell.ban_ghi[0].loi, mau, ma);
+    }
+});
+
+test('⭐⭐⭐ Tendoo trả thẻ lạ không đọc được -> nói đúng như vậy', async () => {
+    const { guiSell } = await chayQuetBatHet({ theV4: 'the-khong-phai-jwt', tinQuet: QUET_MOT_NGAY });
+    assert.match(guiSell.ban_ghi[0].loi, /thẻ mà extension không đọc được/);
+    assert.ok(!JSON.stringify(guiSell).includes('the-khong-phai-jwt'), 'rò thẻ sang Sell');
+});
+
+test('⭐⭐⭐ khách chưa khai tài khoản -> bảo KHAI BÁO, không bảo sai mật khẩu', async () => {
+    delete NEN.kho['hdt-kho-the'];
+    delete NEN.kho['hdt-kho-tai-khoan'];
+    NEN.kho[KHOA_CAI_DAT] = { sellUrl: 'http://sell.thu', sellToken: 'tk',
+        henGio: { bat: true, moc: [], khach: [{ maKH: 'c?ng', tenKH: 'Công', batDoanhThuTendoo: true }] } };
+    let goi = null;
+    globalThis.fetch = async (u, o) => {
+        assert.ok(!String(u).includes('tendoo.vn'), 'chưa có tài khoản mà vẫn gõ cửa Tendoo');
+        goi = JSON.parse(o.body);
+        return { ok: true, status: 200, json: async () => ({ thanh_cong: true }) };
+    };
+    try { await guiTin(QUET_MOT_NGAY); }
+    finally { delete globalThis.fetch; delete NEN.kho[KHOA_CAI_DAT]; }
+    assert.match(goi.ban_ghi[0].loi, /Chưa khai báo tài khoản/);
+});
+
+test('⭐⭐⭐ thẻ v4 bị từ chối -> vứt thẻ, lượt sau tự đăng nhập lại và có số', async () => {
+    const KhoMatKhau = require('../chung/khoMatKhau');
+    const kho = await KhoMatKhau.taoKho();
+    const mo = await KhoMatKhau.moKho(kho);
+    await KhoMatKhau.ghiKhach(kho, mo.khoa, 'c?ng', { maCuaHang: 'CH', tenDangNhap: '+8490', matKhau: 'mk' });
+    const cu = theGiaCo(HAN_XA(), { business_id: 'ch-1' });
+    const moi = theGiaCo(HAN_XA() + 9, { business_id: 'ch-1' });
+    NEN.kho['hdt-kho-tai-khoan'] = kho;
+    NEN.kho['hdt-kho-the'] = { the: { 'c?ng': { the: cu, ghiLuc: Date.now(), theHe: 'v4' } } };
+    NEN.kho[KHOA_CAI_DAT] = { sellUrl: 'http://sell.thu', sellToken: 'tk',
+        henGio: { bat: true, moc: [], khach: [{ maKH: 'c?ng', tenKH: 'Công', batDoanhThuTendoo: true }] } };
+    const dong = [];
+    const tra = (status, j) => ({ ok: status < 300, status, json: async () => j });
+    globalThis.fetch = async (u, o) => {
+        u = String(u);
+        if (u.includes('/auth/login')) return tra(200, { data: { code: 'm' } });
+        if (u.includes('/exchange-code')) return tra(200, { data: { access_token: moi } });
+        if (u.includes('/summary')) {
+            return o.headers.Authorization === 'Bearer ' + moi ? tra(200, PHAN_HOI_THAT) : tra(401, {});
+        }
+        if (u.includes('/doanh-thu-tendoo')) dong.push(JSON.parse(o.body).ban_ghi[0]);
+        return tra(200, { thanh_cong: true });
+    };
+    try { await guiTin(QUET_MOT_NGAY); await guiTin(QUET_MOT_NGAY); }
+    finally {
+        delete globalThis.fetch; delete NEN.kho['hdt-kho-tai-khoan'];
+        delete NEN.kho['hdt-kho-the']; delete NEN.kho[KHOA_CAI_DAT];
+    }
+    assert.match(dong[0].loi, /hết hạn/);
+    assert.ok(!dong[1].loi && dong[1].doanh_thu_truoc_thue > 0, 'lượt sau vẫn không có số');
+});
+
+test('⭐⭐ Tendoo báo lỗi khi đọc tổng -> lý do kèm mã HTTP', async () => {
+    const e = Object.assign(new Error('x'), { ma: 'MAY_CHU_LOI', trangThai: 422 });
+    const kq = await Quet.docMotNgay({ layTongHoaDon: async () => { throw e; } }, '2026-07-01');
+    assert.match(kq.thongBao, /mã 422/);
 });
 
 test('⭐⭐⭐ dòng gửi về Sell mang MÃ CỬA HÀNG đọc từ chính cái thẻ', async () => {
@@ -1485,7 +1584,7 @@ test('⭐⭐ phiên bản đã tăng so với bản ĐÃ GIAO gần nhất', () 
     //  · so bằng CHUỖI — '2.100.0' > '2.40.0' lại ra SAI vì so từng ký tự.
     // Mốc là bản đã giao cho chủ dự án gần nhất. Mỗi lần giao bản mới thì nâng
     // mốc này lên đúng số vừa giao.
-    const DA_GIAO = '2.42.0';
+    const DA_GIAO = '2.43.0';
     const so = (v) => String(v).split('.').map(Number);
     const [a, b, c] = so(JSON.parse(doc('manifest.json')).version);
     const [x, y, z] = so(DA_GIAO);

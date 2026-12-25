@@ -119,6 +119,86 @@ test('⭐⭐⭐ đăng nhập xong mà không có thẻ -> báo lỗi, không tr
     assert.strictEqual(kq.ma, D.MA.KHONG_CO_THE);
 });
 
+/** Đăng nhập kiểu v4: bước một trả mã, bước hai trả `doi`. */
+async function dangNhapV4(doi, trangThai = 200) {
+    const cac = [];
+    const kq = await D.dangNhap({ tenDangNhap: '+8490', matKhau: 'mk', deviceId: 'tb',
+        goiMang: async (url, o) => {
+            cac.push({ url, than: JSON.parse(o.body) });
+            return cac.length === 1
+                ? { ok: true, status: 200, json: async () => ({ data: { code: 'ma-bi-mat' } }) }
+                : { ok: trangThai < 300, status: trangThai, json: async () => doi };
+        } });
+    return { cac, kq };
+}
+
+test('⭐⭐⭐ v4 trả MÃ -> đổi lấy thẻ, không gửi lại mật khẩu', async () => {
+    const { cac, kq } = await dangNhapV4({ data: { access_token: 'the-v4' } });
+    assert.deepStrictEqual(kq, { ok: true, the: 'the-v4', theHe: 'v4' });
+    assert.strictEqual(cac[1].url, 'https://apiv4.tendoo.vn/user/v2/auth/exchange-code');
+    assert.deepStrictEqual(cac[1].than, { code: 'ma-bi-mat' });
+});
+
+test('⭐⭐⭐ đổi mã hỏng -> báo đúng lỗi, không bảo sai mật khẩu, không rò mã', async () => {
+    const { kq } = await dangNhapV4({ code: 'TSIESC02' }, 401);
+    assert.strictEqual(kq.ma, D.MA.DOI_MA_HONG);
+    assert.match(kq.thongBao, /TSIESC02/);
+    assert.ok(!JSON.stringify(kq).includes('ma-bi-mat'));
+    assert.strictEqual((await dangNhapV4({ data: {} })).kq.ma, D.MA.KHONG_CO_THE);
+});
+
+/** Đăng nhập với mạng giả `goiMang`; đồng hồ hạn chờ (từ 10 giây) reo ngay. */
+async function dangNhapDongHoNhanh(goiMang) {
+    const that = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...a) => that(fn, ms >= 10000 ? 5 : ms, ...a);
+    let hen;
+    try {
+        return await Promise.race([
+            D.dangNhap({ tenDangNhap: '+8490', matKhau: 'mk', deviceId: 'tb', goiMang }),
+            new Promise((_, tuChoi) => { hen = that(() => tuChoi(new Error('treo mãi')), 1500); }),
+        ]);
+    } finally { globalThis.setTimeout = that; clearTimeout(hen); }
+}
+const treoToiKhiHuy = (o) => new Promise((_, tuChoi) => {
+    if (o.signal) o.signal.addEventListener('abort',
+        () => tuChoi(Object.assign(new Error('huy'), { name: 'AbortError' })));
+});
+const traMa = { ok: true, status: 200, json: async () => ({ data: { code: 'ma-bi-mat' } }) };
+
+test('⭐⭐⭐ mất mạng ở bước nào cũng báo MẤT MẠNG, không đổ cho mật khẩu', async () => {
+    for (const hongLan of [1, 2]) {
+        let lan = 0;
+        const kq = await dangNhapDongHoNhanh(async () => {
+            if (++lan === hongLan) throw new TypeError('Failed to fetch');
+            return traMa;
+        });
+        assert.strictEqual(kq.ma, D.MA.MAT_MANG, 'bước ' + hongLan);
+    }
+});
+
+test('⭐⭐⭐ Tendoo im lặng ở bước nào cũng bỏ cuộc đúng hạn, kể cả khi thân treo', async () => {
+    for (const treoLan of [1, 2]) {
+        let lan = 0;
+        const kq = await dangNhapDongHoNhanh((_, o) =>
+            (++lan === treoLan ? treoToiKhiHuy(o) : Promise.resolve(traMa)));
+        assert.strictEqual(kq.ma, D.MA.QUA_HAN, 'bước ' + treoLan);
+    }
+    const kq = await dangNhapDongHoNhanh(async (_, o) =>
+        ({ ok: true, status: 200, json: () => treoToiKhiHuy(o) }));
+    assert.strictEqual(kq.ma, D.MA.QUA_HAN, 'thân phản hồi treo');
+});
+
+test('⭐⭐⭐ mã lỗi LẠ của máy chủ không được dán nguyên văn vào sổ', async () => {
+    const { kq } = await batYeuCau({ code: 'mat khau mk-lo-ra <b>' }, 500);
+    assert.ok(!kq.thongBao.includes('mk-lo-ra'), kq.thongBao);
+    assert.match(kq.thongBao, /mã 500/);
+});
+
+test('⭐⭐⭐ Tendoo không giải mã được mật khẩu -> KHÔNG bảo người dùng khai lại', async () => {
+    const { kq } = await batYeuCau({ code: 'PSID02' }, 400);
+    assert.strictEqual(kq.ma, D.MA.DOI_CACH_MA_HOA);
+});
+
 test('⭐⭐⭐ 400/401/404 -> SAI_TAI_KHOAN, lời khuyên khai báo lại', async () => {
     for (const st of [400, 401, 404]) {
         const { kq } = await batYeuCau({ error: { detail: 'gì đó' } }, st);

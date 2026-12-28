@@ -85,6 +85,7 @@ chung/ghepTien.js      thuật toán ghép tiền (thuần tính toán, không �
 chung/khoMatKhau.js    kho mật khẩu — chìa TỰ SINH nằm ngay trong kho
 chung/dauGio.js        dấu tay của máy trên giỏ hàng, để tự dọn đúng giỏ của mình
 chung/soGhiDau.js      sổ ghi dấu, chống tạo trùng hóa đơn
+chung/soTungTo.js      ra tờ nào ghi sổ ngay tờ đó, để đứt giữa chừng vẫn biết đã ra bao nhiêu
 chung/hangDoi.js       hàng đợi tuần tự + khóa có hạn
 chung/cauNoi.js        điều phối cả loạt khách, tự mở/đóng tab Tendoo
 chung/dieuPhoi.js      điều phối MỘT khách, hai cửa chặn

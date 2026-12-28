@@ -103,6 +103,36 @@ function goiTuBanGhi(banGhi) {
 }
 
 /**
+ * KHÁCH RA DỞ — đã phát hành vài tờ rồi mới hỏng hoặc treo: trả lại số tiền THẬT
+ * ĐÃ RA cho bản ghi, trước khi `goiTuBanGhi` dựng lần gửi cuối loạt.
+ *
+ * ⚠️ CHỦ DỰ ÁN DUYỆT 26/12/2026. Bản ghi lịch sử chỉ biết khách ấy "lỗi" kèm số
+ * ĐỊNH xuất. Hai lần gửi dùng CHUNG mã lệnh, nên tới bản 2.45.2 lần cuối loạt đè
+ * mất dòng đúng: ra 5.400.000 mà Sell đếm 0 đồng, và tin gửi bù nói "KHÔNG xuất
+ * được" trong khi bốn tờ đã lên cơ quan thuế.
+ *
+ * Không tính lại ở đây. `dongTuTienDo` đã quyết định rồi, chỉ lấy đúng dòng ấy —
+ * viết luật hai lần là sớm muộn hai lần gửi lại nói hai con số.
+ *
+ * ⛔ Trả về BẢN SAO. Lịch sử vẫn phải hiện khách này là LỖI để người dùng đi xuất
+ * nốt phần còn thiếu.
+ *
+ * @param {object} banGhi             bản ghi của `lichSuChay.taoBanGhi`
+ * @param {Map<string,object>} daGhi  mã lệnh -> dòng đã gửi ngay sau khi khách xong
+ */
+function giuPhanDaRa(banGhi, daGhi) {
+    if (!banGhi || !Array.isArray(banGhi.khach) || !daGhi || !daGhi.size) return banGhi;
+    return {
+        ...banGhi,
+        khach: banGhi.khach.map((k) => {
+            const d = k && daGhi.get(String(k.maLenh || ''));
+            if (!d || d.ket_qua !== RA_HOA_DON || k.ket === RA_HOA_DON) return k;
+            return { ...k, ket: RA_HOA_DON, tongTendoo: d.so_tien, chiTiet: d.ly_do };
+        }),
+    };
+}
+
+/**
  * Một dòng gửi đi, dựng từ TIN TIẾN ĐỘ của MỘT khách vừa xong.
  *
  * Đây là đường "gửi ngay sau mỗi khách". Trước đây máy chỉ gửi một lần ở CUỐI
@@ -361,7 +391,7 @@ async function guiDoanhThuTendoo(cacDong, caiDat, layFetch) {
 }
 
 const API = { dayVeSell, guiCacDong, guiDoanhThuTendoo, goiTuBanGhi,
-              dongTuTienDo, kieuXuatCua,
+              giuPhanDaRa, dongTuTienDo, kieuXuatCua,
               themVaoCho, xepVaGui, soDangCho,
               ngayISO, ngayMay, DUONG_API, DUONG_DOANH_THU_TENDOO,
               KHOA_CHO_GUI, GIOI_HAN_CHO };

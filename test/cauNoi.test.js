@@ -20,7 +20,7 @@ function luuTruTam() {
 /** Dựng cầu nối với tab giả và một "tab Tendoo" trả lời theo kịch bản. */
 async function dung({ coTab = true, traLoi = null, luuSo = luuTruTam(), sanSang,
                       truocMoiKhach, choMoTab = true, sanSangSauNLan = 0,
-                      donGio = null, urlTab } = {}) {
+                      donGio = null, urlTab, soTungTo } = {}) {
     const so = SoGhiDau.taoSo(luuSo);
     await so.nap();
     const hangDoi = HangDoi.taoHangDoi({
@@ -32,7 +32,7 @@ async function dung({ coTab = true, traLoi = null, luuSo = luuTruTam(), sanSang,
     const tab = { daMo: 0, daDong: [] };
     let lanHoi = 0;
     const cn = CauNoi.taoCauNoi({
-        so, hangDoi, truocMoiKhach,
+        so, hangDoi, truocMoiKhach, soTungTo,
         nghi: async () => {},
         docUrlTab: urlTab === undefined ? undefined : async () => urlTab,
         timTabTendoo: async () => (coTab ? { id: 7, url: 'https://seller-v3.tendoo.vn/sales/pos' } : null),
@@ -724,6 +724,62 @@ test('⭐ Tendoo sang thế hệ CHƯA HỖ TRỢ → nói thẳng, đừng bả
     assert.match(kq.thongBao, /cần được cập nhật/);
     assert.doesNotMatch(kq.thongBao, /F5/);
     assert.strictEqual(daGui.length, 0);
+});
+
+// ── SỔ TỪNG TỜ (chung/soTungTo.js) — chủ dự án duyệt 26/12/2026 ─────────────
+ghiChu('— ⭐⭐ Mất trang giữa chừng: hỏi sổ từng tờ, đừng đoán —');
+
+/** Phía nền của sổ từng tờ, chỉ chép lại ai gọi gì. */
+const soTungToGia = ({ moDuoc = true, ketLuan } = {}) => {
+    const goi = [];
+    return { goi, mo: async (l) => { goi.push('mo ' + l.maKH); return { ok: moDuoc }; },
+             chot: async (id, viSao) => { goi.push('chot'); return typeof ketLuan === 'function' ? ketLuan(id, viSao) : ketLuan; } };
+};
+
+test('⭐⭐⭐ trang mất giữa chừng -> lấy câu trả lời từ SỔ, tiền đã ra đi tới tận nơi báo', async () => {
+    for (const mat of [undefined, { __loiGui: 'message channel closed' }, 'chữ lạ', 0]) {
+        const so = soTungToGia({ ketLuan: { ok: false, ma: 'KHONG_RO', thongBao: 'x', ketQua: { tong: 5510000 } } });
+        const { cn, daGui } = await dung({ soTungTo: so,
+            traLoi: (l) => (l.maKH === 'PA' ? mat : { ok: true, ketQua: { tong: l.soTien } }) });
+        const bao = [];
+        const kq = await cn.taoHoaDon([khach('PA', 8000000), khach('TB', 1000000)], (x) => bao.push(x));
+        assert.deepStrictEqual(so.goi, ['mo PA', 'chot', 'mo TB'], 'mở phiếu trước, mất trang mới chốt');
+        const treo = bao.find(x => x.loai === 'treo');
+        assert.strictEqual(treo.ketQua.tong, 5510000, 'mất số tiền đã ra thật');
+        assert.strictEqual(kq.xong.length, 1, 'khách sau phải vẫn chạy');
+        assert.strictEqual(daGui.length, 2);
+    }
+});
+
+test('⭐⭐⭐ trang trả lời đàng hoàng (kể cả báo lỗi) -> KHÔNG đụng tới sổ', async () => {
+    for (const tra of [{ ok: true, ketQua: { tong: 1 } }, { ok: false, ma: 'KHONG_DU_HANG', thongBao: 'x' }]) {
+        const so = soTungToGia({ ketLuan: { ok: true, ketQua: { tong: 999 } } });
+        const { cn } = await dung({ soTungTo: so, traLoi: tra });
+        const kq = await cn.taoHoaDon([khach('PA', 1000000)]);
+        assert.deepStrictEqual(so.goi, ['mo PA']);
+        assert.strictEqual(kq.xong.length + kq.loi.length, 1);
+    }
+});
+
+test('⭐⭐⭐ KHÔNG MỞ ĐƯỢC PHIẾU -> không gửi lệnh, không đổi tài khoản, không khai "không rõ"', async () => {
+    let doiTk = 0;
+    const so = soTungToGia({ moDuoc: false });
+    const { cn, daGui } = await dung({ soTungTo: so, truocMoiKhach: async () => { doiTk++; return null; } });
+    const bao = [];
+    const kq = await cn.taoHoaDon([khach('PA', 1000000), khach('TB', 1000000)], (x) => bao.push(x.loai));
+    assert.strictEqual(daGui.length, 0, '❌ ra hóa đơn trong lúc không ghi sổ được');
+    assert.strictEqual(doiTk, 0);
+    assert.strictEqual(kq.loi.length, 2);
+    assert.match(kq.loi[0].thongBao, /Không ghi được vào kho/);
+    assert.ok(!bao.includes('treo'), 'chưa làm gì mà bắt người dùng đi dò');
+});
+
+test('⭐⭐ mở phiếu TRƯỚC khi đổi tài khoản: đứt ở trang đăng nhập cũng phải có người báo', async () => {
+    const thuTu = [], so = soTungToGia();
+    so.mo = async () => { thuTu.push('mo'); return { ok: true }; };
+    const { cn } = await dung({ soTungTo: so, truocMoiKhach: async () => { thuTu.push('doi-tk'); return null; } });
+    await cn.taoHoaDon([khach('PA', 1000000)]);
+    assert.deepStrictEqual(thuTu, ['mo', 'doi-tk']);
 });
 
 chay('CẦU NỐI SELL ↔ TENDOO');

@@ -34,8 +34,6 @@
 
 const DiaChi = (typeof module !== 'undefined' && module.exports)
     ? require('./diaChiTendoo') : globalThis.HDT_DiaChiTendoo;
-const SoTungTo = (typeof module !== 'undefined' && module.exports)
-    ? require('./soTungTo') : globalThis.HDT_SoTungTo;
 
 const LOAI_TIN = {
     TAO_HOA_DON: 'hdt-tao-hoa-don',      // Sell -> nền
@@ -61,10 +59,9 @@ const LY_DO = {
  * @param {object} phuThuoc.so        sổ ghi dấu đã nạp
  * @param {object} phuThuoc.hangDoi   hàng đợi đã dựng trên sổ đó
  * @param {(tabId:number)=>Promise<string|null>} [phuThuoc.docUrlTab] tab đang ở địa chỉ nào
- * @param {object} [phuThuoc.soTungTo] { mo(lenh), chot(id, viSao) } — xem chung/soTungTo.js
  */
 function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
-                     moTab, dongTab, nghi, docUrlTab, soTungTo }) {
+                     moTab, dongTab, nghi, docUrlTab }) {
     const cho = nghi || (ms => new Promise(r => setTimeout(r, ms)));
     const urlCuaTab = async (tabId) => String((docUrlTab && await docUrlTab(tabId)) || '');
     let dangChay = false;
@@ -231,15 +228,6 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
             }
             const kq = await hangDoi.chayLoat(
                 async (lenh) => {
-                    // MỞ PHIẾU TRƯỚC MỌI VIỆC với khách này. Đứt ở bất cứ đâu từ đây
-                    // trở đi, kể cả lúc đang đăng nhập, thì lần sau máy vẫn biết còn
-                    // một khách chưa ai báo kết quả.
-                    if (soTungTo && !(await soTungTo.mo(lenh)).ok) {
-                        return { ok: false, ma: 'KHONG_GHI_DUOC_SO', chuaLamGi: true,
-                                 thongBao: 'Không ghi được vào kho của extension nên máy KHÔNG '
-                                     + 'làm khách này: ra hóa đơn mà không ghi lại được thì không '
-                                     + 'ai biết. Hãy khởi động lại Chrome rồi chạy lại.' };
-                    }
                     // Móc chạy TRƯỚC mỗi khách — nơi đổi tài khoản Tendoo nếu
                     // khách này thuộc cửa hàng khác. Trả về lỗi thì bỏ qua khách
                     // đó (hoặc dừng cả loạt, tùy mã lỗi) và KHÔNG gửi lệnh đi.
@@ -265,13 +253,6 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
                         loai: LOAI_TIN.XU_LY_KHACH,
                         lenh: { ...lenh, conKhachPhiaSau },
                     });
-                    // ĐỨT GIỮA CHỪNG: trang bị đóng, tải lại, đổi trang. Hỏi sổ từng
-                    // tờ xem nó đã ra tới đâu — chủ dự án duyệt 26/12/2026. Tới bản
-                    // 2.45.3 chỗ này trả về trơ một cái `__loiGui`: ba tờ đã ra mà
-                    // Sell ghi 0 đồng, Telegram nói "KHÔNG RÕ" không kèm lý do.
-                    if (soTungTo && (!tra || typeof tra !== 'object' || tra.__loiGui)) {
-                        return soTungTo.chot(lenh.id, SoTungTo.VI_SAO.MAT_TRANG);
-                    }
                     // Tab không trả lời (đã đóng, đổi trang, script chưa nạp) —
                     // coi là lỗi nghiêm trọng chứ KHÔNG bỏ qua: mình không biết
                     // nó đã làm gì trên trang đó.

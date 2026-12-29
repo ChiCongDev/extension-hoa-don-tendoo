@@ -83,25 +83,6 @@ const NHIP_DO = {
     // diện. Thà thiếu một nút còn hơn treo một bộ theo dõi DOM suốt phiên làm
     // việc của người dùng.
     HAN_CHO_THANH_CONG_CU: 20000,
-    // Hết loạt, bước rà lại đợi những tin Telegram còn đang gửi dở — tối đa
-    // chừng này. Xong là đi ngay, nên bình thường chỉ mất một hai giây.
-    // ⚠️ PHẢI NGẮN HƠN 30 GIÂY: Chrome tắt tiến trình nền khi một lời gọi mạng
-    // treo quá 30 giây, đợi sát mức ấy là bị tắt trước khi kịp gửi bù cho ai.
-    HAN_DOI_BAO_CUOI_LOAT: 20000,
-
-    // ── Sổ từng tờ (chung/soTungTo.js) ──────────────────────────────────────
-    // Một lần ghi/đọc kho thường mất vài mili-giây. Không trả lời trong hạn này
-    // thì coi là hỏng: trang vừa mất extension có lời gọi treo mãi không về.
-    HAN_GHI_SO: 5000,
-    NHIP_GHI_LAI_SO: 300,         // nghỉ giữa hai lần thử ghi
-    // Tiến trình nền đã chết mà cuốn sổ im chừng này -> coi như trang Tendoo cũng
-    // chết. Phải dài hơn một tờ chậm nhất, để không cắt ngang một khách mà trang
-    // vẫn đang xuất nốt.
-    HAN_COI_LA_DUT: 3 * 60 * 1000,
-    CHUONG_THU_HOI_PHUT: 5,       // bao lâu ngó lại xem có lệnh nào đứt mà chưa ai báo
-    // Telegram hỏng thì nhắn lại lệnh đứt trong chừng này rồi thôi. Máy vừa mở mà
-    // mạng chưa vào là chuyện thường; sai token thì nhắn cả tháng cũng thế.
-    HAN_NHAN_BU: 24 * 60 * 60 * 1000,
 };
 
 if (typeof module !== 'undefined' && module.exports) module.exports = NHIP_DO;

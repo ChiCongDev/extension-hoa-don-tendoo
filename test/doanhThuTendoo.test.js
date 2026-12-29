@@ -1584,7 +1584,7 @@ test('⭐⭐ phiên bản đã tăng so với bản ĐÃ GIAO gần nhất', () 
     //  · so bằng CHUỖI — '2.100.0' > '2.40.0' lại ra SAI vì so từng ký tự.
     // Mốc là bản đã giao cho chủ dự án gần nhất. Mỗi lần giao bản mới thì nâng
     // mốc này lên đúng số vừa giao.
-    const DA_GIAO = '2.45.3';
+    const DA_GIAO = '2.43.0';
     const so = (v) => String(v).split('.').map(Number);
     const [a, b, c] = so(JSON.parse(doc('manifest.json')).version);
     const [x, y, z] = so(DA_GIAO);

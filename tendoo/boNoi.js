@@ -222,9 +222,6 @@ function taoBoNoi(caiDat) {
      *       hành hôm nay thì thuộc về HÔM NAY, y như trang đang hiện.
      *   reference_type ["order","ecom_order"]
      *
-     * CHI NHÁNH: trang v4 luôn gửi kèm phạm vi chi nhánh, mặc định là tất cả
-     * (quan sát 25/12/2026). v3 không có khái niệm này nên giữ nguyên lời gọi cũ.
-     *
      * Trả JSON thô — việc bóc là của chung/docTongTendoo.js (Ranh giới 4).
      */
     async function layTongHoaDon(tuISO, denISO) {
@@ -239,7 +236,6 @@ function taoBoNoi(caiDat) {
                 list_status: ['published'],
                 reference_type: ['order', 'ecom_order'],
                 buyer_status: null,
-                ...(gocApi === GOC_API ? {} : { branch_ids: [], all_branches: true }),
             },
         });
     }

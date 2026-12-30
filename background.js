@@ -260,27 +260,21 @@ const NHIP_CHUONG_QUET_PHUT = 5;
  * Đây là chỗ khiến cả tính năng nhẹ đi: không cần mở tab, không cần đổi tài
  * khoản, nên không bao giờ chen ngang một lượt xuất hóa đơn đang chạy.
  *
- * Không có thẻ dùng được -> {khongCoThe, lyDo} để cột trên Sell nói rõ vì sao.
+ * Chưa có thẻ còn hạn -> null (KHÔNG tự đi đăng nhập ở đây).
  */
 async function moBoNoiTheoThe(maKH) {
     let bg = await khoThe().docKemTheHe(maKH);
     // Chưa có thẻ còn hạn -> TỰ ĐĂNG NHẬP BẰNG API để lấy thẻ mới. Đây là chỗ
     // khiến khách cả tháng không xuất hóa đơn vẫn có doanh thu: không cần đợi
     // một lượt xuất hóa đơn đi ngang qua nữa.
-    //
-    // Thẻ KHÔNG RÕ THẾ HỆ là thẻ bản cũ lấy qua API v3. Còn hạn tới 30 ngày
-    // nhưng cửa hàng đã sang v4, nên lấy thẻ v4 trước; không được mới dùng nó.
-    if (!bg || !bg.theHe) {
-        const moi = await layTheMoiQuaApi(maKH);
-        if (moi.ok) bg = await khoThe().docKemTheHe(maKH);
-        if (!bg) return { khongCoThe: true, lyDo: moi.thongBao };
-    }
+    if (!bg && await layTheMoiQuaApi(maKH)) bg = await khoThe().docKemTheHe(maKH);
+    if (!bg) return null;
     const { the, theHe } = bg;
     return self.HDT_BoNoi
         ? self.HDT_BoNoi.taoBoNoi({
             layToken: async () => the,
-            // Thẻ của v4 thì hỏi apiv4. Không rõ (thẻ cất từ bản trước) ->
-            // undefined, bộ nối dùng apiv3 như cũ.
+            // Thẻ nhặt ở trang v4 thì hỏi apiv4. Không rõ (thẻ lấy qua API đăng
+            // nhập, thẻ cất từ bản trước) -> undefined, bộ nối dùng apiv3 như cũ.
             gocApi: self.HDT_DiaChiTendoo.gocApi(theHe),
         })
         : null;
@@ -297,8 +291,7 @@ async function docDeviceId() {
 }
 
 /**
- * Đăng nhập một khách bằng API rồi cất thẻ. Trả {ok} — hoặc {ok:false, thongBao}
- * với câu giải thích CỐ ĐỊNH, an toàn để hiện. ⛔ Không trả thẻ ra ngoài.
+ * Đăng nhập một khách bằng API rồi cất thẻ. Trả thẻ, hoặc null nếu không được.
  *
  * ⛔ Đọc mật khẩu từ két NGAY TRƯỚC KHI dùng, không giữ lại. Không log, không
  *    đưa vào thông báo.
@@ -313,26 +306,23 @@ async function layTheMoiQuaApi(maKH) {
         const k = await chrome.storage.local.get(KHOA_KHO_TAI_KHOAN);
         const kho = k[KHOA_KHO_TAI_KHOAN];
         const banGhi = kho && kho.khach && kho.khach[maKH];
-        const matKhau = banGhi && banGhi.tenDangNhap ? await docMatKhauCua(kho, maKH) : null;
-        if (!matKhau) {
-            return { ok: false, thongBao: 'Chưa khai báo tài khoản Tendoo cho khách này '
-                + '(nút chìa khóa), nên không đọc được doanh thu.' };
-        }
+        if (!banGhi || !banGhi.tenDangNhap) return null;   // chưa khai báo -> chịu
+        const matKhau = await docMatKhauCua(kho, maKH);
+        if (!matKhau) return null;
 
         const kq = await self.HDT_DangNhapApi.dangNhap({
             tenDangNhap: banGhi.tenDangNhap,
             matKhau,
             deviceId: await docDeviceId(),
         });
-        if (!kq.ok) return { ok: false, thongBao: kq.thongBao };
+        if (!kq.ok) return null;
 
         // Cất qua kho thẻ — nó tự kiểm hạn dùng và tự tuần tự hóa.
-        const daCat = await khoThe().ghi(maKH, kq.the, kq.theHe);
-        return daCat ? { ok: true }
-            : { ok: false, thongBao: 'Tendoo trả về thẻ mà extension không đọc được.' };
+        await khoThe().ghi(maKH, kq.the);
+        return await khoThe().doc(maKH);
     } catch (e) {
         // ⛔ Việc phụ, nuốt hẳn. KHÔNG để lỗi lạ mang theo bí mật lọt ra ngoài.
-        return { ok: false, thongBao: 'Lỗi trong extension khi đăng nhập Tendoo.' };
+        return null;
     }
 }
 

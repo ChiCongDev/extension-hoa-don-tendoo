@@ -20,9 +20,8 @@
 //  ── LẤY THẺ THẾ NÀO ────────────────────────────────────────────────────────
 //  Tầng trên (background.moBoNoiTheoThe) lo việc có thẻ: ưu tiên thẻ còn hạn
 //  trong kho, không có thì TỰ ĐĂNG NHẬP BẰNG API (chung/dangNhapApi.js) — không
-//  đổi tài khoản trên trang. Lời gọi đi qua một tab seller-v4 (chung/goiQuaTab.js).
-//  Bộ quét ở đây chỉ nhận `moBoNoi`: trả bộ nối thì đọc, trả null thì ghi "không
-//  lấy được" kèm lý do.
+//  mở tab, không đổi tài khoản trên trang. Bộ quét ở đây chỉ nhận `moBoNoi`:
+//  trả bộ nối thì đọc, trả null thì ghi "không lấy được" kèm lý do.
 //
 //  ── MỘT NGÀY MỘT DÒNG ──────────────────────────────────────────────────────
 //  Hỏi Tendoo theo TỪNG NGÀY chứ không hỏi cả khoảng một lần. Lý do: trang Kế

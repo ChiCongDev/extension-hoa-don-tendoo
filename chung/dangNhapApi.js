@@ -14,9 +14,6 @@
 //  File này gọi THẲNG cửa đăng nhập, đúng như trình duyệt làm — nên lấy được
 //  thẻ cho MỌI khách bất cứ lúc nào, ngay trong nền.
 //
-//  ⚠️ Từ 30/12/2026 cổng Tendoo chặn mọi lời gọi mang nguồn chrome-extension://,
-//  nên phần nền đưa `goiMang` đi qua một tab seller-v4 (chung/goiQuaTab.js).
-//
 //  ── ĐÂY LÀ BẮT CHƯỚC TRÌNH DUYỆT, KHÔNG PHẢI VƯỢT RÀO ──────────────────────
 //  Cùng đường API, cùng phép mã hóa, cùng mật khẩu của chính khách. Địa chỉ,
 //  tên trường, thuật toán mã hóa, và cả OTP_SECRET_KEY dưới đây đều QUAN SÁT
@@ -45,8 +42,6 @@ const DUONG_DOI_MA = '/user/v2/auth/exchange-code';
 // Thẻ lấy ở thế hệ nào thì phải đọc số ở API thế hệ ấy -> `dangNhap` trả kèm theHe.
 const THE_HE = 'v4';
 const GOC_API = `https://api${THE_HE}.tendoo.vn`;
-// Trang bán hàng gửi kèm địa chỉ của chính nó khi đổi mã lấy thẻ (quan sát 30/12/2026).
-const TRANG_BAN_HANG = `https://seller-${THE_HE}.tendoo.vn`;
 const PLATFORM = 'pro_web';        // giá trị của seller (PRO_WEB) trong mã Tendoo
 const HAN_CHO_MS = 30000;          // Ranh giới 5: không chờ mãi
 
@@ -211,8 +206,7 @@ async function dangNhap(p) {
     const maDoi = vao.json && vao.json.data && vao.json.data.code;
     if (!the && maDoi && typeof maDoi === 'string') {
         // ⛔ `maDoi` cũng là BÍ MẬT: ai cầm nó trước mình là lấy được thẻ.
-        const doi = await gui(goiMang, gocApi + DUONG_DOI_MA,
-            { code: maDoi, redirect_uri: TRANG_BAN_HANG }, 'web');
+        const doi = await gui(goiMang, gocApi + DUONG_DOI_MA, { code: maDoi }, 'web');
         if (doi.hong) return doi.hong;
         if (!doi.duoc) return hong(MA.DOI_MA_HONG, ` (mã ${maLoiTendoo(doi.json) || doi.status})`);
         the = theTrong(doi.json);

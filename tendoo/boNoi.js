@@ -223,8 +223,7 @@ function taoBoNoi(caiDat) {
      *   reference_type ["order","ecom_order"]
      *
      * CHI NHÁNH: trang v4 luôn gửi kèm phạm vi chi nhánh, mặc định là tất cả
-     * (quan sát 25/12/2026). Từ bản 30/12 trang còn gửi bộ lọc cơ quan thuế, mặc
-     * định rỗng = không lọc. v3 không có hai thứ này nên giữ nguyên lời gọi cũ.
+     * (quan sát 25/12/2026). v3 không có khái niệm này nên giữ nguyên lời gọi cũ.
      *
      * Trả JSON thô — việc bóc là của chung/docTongTendoo.js (Ranh giới 4).
      */
@@ -240,8 +239,7 @@ function taoBoNoi(caiDat) {
                 list_status: ['published'],
                 reference_type: ['order', 'ecom_order'],
                 buyer_status: null,
-                ...(gocApi === GOC_API ? {}
-                    : { authority_status: [], branch_ids: [], all_branches: true }),
+                ...(gocApi === GOC_API ? {} : { branch_ids: [], all_branches: true }),
             },
         });
     }

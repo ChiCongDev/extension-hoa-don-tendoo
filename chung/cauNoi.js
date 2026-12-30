@@ -34,10 +34,6 @@
 
 const DiaChi = (typeof module !== 'undefined' && module.exports)
     ? require('./diaChiTendoo') : globalThis.HDT_DiaChiTendoo;
-const SoTungTo = (typeof module !== 'undefined' && module.exports)
-    ? require('./soTungTo') : globalThis.HDT_SoTungTo;
-const NhipDo = (typeof module !== 'undefined' && module.exports)
-    ? require('./nhipDo') : globalThis.HDT_NhipDo;
 
 const LOAI_TIN = {
     TAO_HOA_DON: 'hdt-tao-hoa-don',      // Sell -> nền
@@ -63,16 +59,9 @@ const LY_DO = {
  * @param {object} phuThuoc.so        sổ ghi dấu đã nạp
  * @param {object} phuThuoc.hangDoi   hàng đợi đã dựng trên sổ đó
  * @param {(tabId:number)=>Promise<string|null>} [phuThuoc.docUrlTab] tab đang ở địa chỉ nào
- * @param {object} [phuThuoc.soTungTo] { mo(lenh), chot(id, viSao) } — xem chung/soTungTo.js
- * @param {(tabId:number)=>Promise<{status,url,pendingUrl,title}|null>} [phuThuoc.xemTab]
- *        tab đang tải hay đã xong, ở đâu. Đã đóng -> null.
- * @param {(tabId:number)=>Promise<void>} [phuThuoc.danhThucTab] tải lại tab bị Chrome cho ngủ
- * @param {{den:number, cua:object|null}} [phuThuoc.coChayChung] cờ dùng chung cho MỌI cầu
- *        nối trong cùng một tiến trình nền
  */
 function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
-                     moTab, dongTab, nghi, docUrlTab, soTungTo,
-                     xemTab, danhThucTab, coChayChung }) {
+                     moTab, dongTab, nghi, docUrlTab }) {
     const cho = nghi || (ms => new Promise(r => setTimeout(r, ms)));
     const urlCuaTab = async (tabId) => String((docUrlTab && await docUrlTab(tabId)) || '');
     let dangChay = false;
@@ -88,11 +77,7 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
      */
 
     async function taoHoaDon(danhSach, bao = () => {}) {
-        // `dangChay` chỉ chặn trong MỘT cầu nối, mà mỗi lượt lại dựng một cầu nối
-        // mới; khóa trong kho thì tới lúc xếp lệnh mới giành. Chờ trang tải có thể
-        // mất vài phút, nên phải có cờ chung chặn lượt thứ hai ngay từ đầu — không
-        // thì hai mốc sát nhau cùng dùng một tab Tendoo.
-        if (dangChay || (coChayChung && coChayChung.den > Date.now())) {
+        if (dangChay) {
             return { dung: true, ly_do: LY_DO.DANG_CHAY,
                      thongBao: 'Đang chạy một lượt khác — đợi xong đã.' };
         }
@@ -104,11 +89,6 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
         // khe: hai lượt bấm nhanh liên tiếp cùng lọt qua cửa rồi giẫm lên nhau,
         // và cùng nhận một lệnh trong hàng đợi. Test bắt được đúng chuyện này.
         dangChay = true;
-        const luotNay = {};
-        if (coChayChung) {
-            coChayChung.cua = luotNay;
-            coChayChung.den = Date.now() + NhipDo.HAN_CO_DANG_CHAY;
-        }
         let taMoTab = false;
         let tab = null;
         try {
@@ -126,14 +106,6 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
                 };
             }
 
-            // Chrome cho tab để lâu "ngủ" để đỡ tốn bộ nhớ: trang đã bị gỡ khỏi máy,
-            // hỏi bao nhiêu cũng không ai trả lời. Tải lại rồi chờ như tab máy vừa
-            // mở. KHÔNG đóng — vẫn là tab của người dùng.
-            const vuaDanhThuc = !taMoTab && !!danhThucTab
-                && !!(tab.discarded || tab.status === 'unloaded');
-            if (vuaDanhThuc) await danhThucTab(tab.id);
-            const choTai = taMoTab || vuaDanhThuc;
-
             // ── Hỏi tab đã sẵn sàng chưa, TRƯỚC khi xếp hàng đợi ────────────
             // Chrome chỉ chèn code vào trang lúc trang TẢI. Tải lại extension
             // xong, tab đang mở vẫn giữ code bản cũ — code đó đã bị ngắt khỏi
@@ -142,7 +114,7 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
             // Tab mình vừa mở cần vài giây để tải xong -> hỏi lại nhiều lần.
             // Tab người dùng đã mở sẵn thì hỏi một lần là đủ; hỏi lại 30 lần chỉ
             // làm họ đợi vô ích khi tab đó đang giữ code bản cũ.
-            const soLanHoi = choTai ? 40 : 1;
+            const soLanHoi = taMoTab ? 40 : 1;
             let sanSang = null;
             // ⚠️ TAB BỊ TENDOO ĐÁ VỀ TRANG ĐĂNG NHẬP thì ĐI TIẾP, đừng bảo F5.
             //
@@ -152,25 +124,13 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
             // trang bán hàng kịp trả lời một câu trước lúc bị đá đi. Lần chạy ĐẦU
             // TIÊN sau khi Tendoo lên v4 rơi đúng vào cảnh này: v4 chưa có phiên.
             let canDangNhap = false;
-            // Chrome còn báo trang ĐANG TẢI thì chưa kết luận được gì: nới số lần hỏi
-            // ra, tối đa GIAY_CHO_TRANG_CON_TAI giây. Trang đã đứng yên mà câm thì giữ
-            // đúng số lần cũ.
-            let hanHoi = soLanHoi;
-            let tungDangTai = false;
-            let daCho = 0;
-            for (let i = 0; i < hanHoi; i++) {
-                if (xemTab && ((await xemTab(tab.id)) || {}).status === 'loading') {
-                    tungDangTai = true;
-                    hanHoi = Math.max(hanHoi, Math.min(
-                        i + 1 + NhipDo.SO_LAN_HOI_SAU_KHI_TAI,
-                        NhipDo.GIAY_CHO_TRANG_CON_TAI + 1));
-                }
+            for (let i = 0; i < soLanHoi; i++) {
                 sanSang = await guiToiTab(tab.id, { loai: LOAI_TIN.HOI_SAN_SANG });
                 if (sanSang && sanSang.sanSang) break;
                 canDangNhap = !!truocMoiKhach
                     && DiaChi.LA_TRANG_DANG_NHAP.test(await urlCuaTab(tab.id));
                 if (canDangNhap) break;
-                if (i < hanHoi - 1) { await cho(1000); daCho++; }
+                if (i < soLanHoi - 1) await cho(1000);
             }
             if (!canDangNhap && (!sanSang || !sanSang.sanSang)) {
                 const theHeLa = DiaChi.nhacTheHeLa(await urlCuaTab(tab.id));
@@ -200,14 +160,9 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
                     thongBao: thieu.length
                         ? 'Tab Tendoo nạp thiếu bộ phận (' + thieu.join(', ')
                           + ') — hãy tải lại trang Tendoo (F5).'
-                        // Tab máy tự mở, tự tải lại, hoặc đang tải dở thì bấm F5 không
-                        // giúp gì: nói tab đang ở đâu. Chỉ tab để sẵn, đứng yên mà câm
-                        // mới đúng là tab còn giữ code bản cũ.
-                        : (xemTab && (choTai || tungDangTai))
-                            ? moTaTabCam(await xemTab(tab.id), { taMoTab, vuaDanhThuc, daCho })
-                            : 'Tab Tendoo chưa sẵn sàng. Nếu bạn vừa cập nhật extension, '
-                              + 'hãy BẤM F5 TRÊN TAB TENDOO rồi thử lại — Chrome chỉ chèn '
-                              + 'code vào trang lúc trang tải.',
+                        : 'Tab Tendoo chưa sẵn sàng. Nếu bạn vừa cập nhật extension, '
+                          + 'hãy BẤM F5 TRÊN TAB TENDOO rồi thử lại — Chrome chỉ chèn '
+                          + 'code vào trang lúc trang tải.',
                 };
             }
 
@@ -273,15 +228,6 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
             }
             const kq = await hangDoi.chayLoat(
                 async (lenh) => {
-                    // MỞ PHIẾU TRƯỚC MỌI VIỆC với khách này. Đứt ở bất cứ đâu từ đây
-                    // trở đi, kể cả lúc đang đăng nhập, thì lần sau máy vẫn biết còn
-                    // một khách chưa ai báo kết quả.
-                    if (soTungTo && !(await soTungTo.mo(lenh)).ok) {
-                        return { ok: false, ma: 'KHONG_GHI_DUOC_SO', chuaLamGi: true,
-                                 thongBao: 'Không ghi được vào kho của extension nên máy KHÔNG '
-                                     + 'làm khách này: ra hóa đơn mà không ghi lại được thì không '
-                                     + 'ai biết. Hãy khởi động lại Chrome rồi chạy lại.' };
-                    }
                     // Móc chạy TRƯỚC mỗi khách — nơi đổi tài khoản Tendoo nếu
                     // khách này thuộc cửa hàng khác. Trả về lỗi thì bỏ qua khách
                     // đó (hoặc dừng cả loạt, tùy mã lỗi) và KHÔNG gửi lệnh đi.
@@ -307,13 +253,6 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
                         loai: LOAI_TIN.XU_LY_KHACH,
                         lenh: { ...lenh, conKhachPhiaSau },
                     });
-                    // ĐỨT GIỮA CHỪNG: trang bị đóng, tải lại, đổi trang. Hỏi sổ từng
-                    // tờ xem nó đã ra tới đâu — chủ dự án duyệt 26/12/2026. Tới bản
-                    // 2.45.3 chỗ này trả về trơ một cái `__loiGui`: ba tờ đã ra mà
-                    // Sell ghi 0 đồng, Telegram nói "KHÔNG RÕ" không kèm lý do.
-                    if (soTungTo && (!tra || typeof tra !== 'object' || tra.__loiGui)) {
-                        return soTungTo.chot(lenh.id, SoTungTo.VI_SAO.MAT_TRANG);
-                    }
                     // Tab không trả lời (đã đóng, đổi trang, script chưa nạp) —
                     // coi là lỗi nghiêm trọng chứ KHÔNG bỏ qua: mình không biết
                     // nó đã làm gì trên trang đó.
@@ -334,12 +273,6 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
             if (taMoTab && tab && dongTab) {
                 try { await dongTab(tab.id); } catch (e) { /* tab có thể đã đóng */ }
             }
-            // Chỉ trả cờ CỦA CHÍNH LƯỢT NÀY: cờ đã hết hạn và sang tay lượt khác thì
-            // không được gỡ hộ.
-            if (coChayChung && coChayChung.cua === luotNay) {
-                coChayChung.cua = null;
-                coChayChung.den = 0;
-            }
             dangChay = false;
         }
     }
@@ -356,33 +289,6 @@ function taoCauNoi({ timTabTendoo, guiToiTab, so, hangDoi, truocMoiKhach,
     }
 
     return { taoHoaDon, trangThai, dangChay: () => dangChay };
-}
-
-/**
- * Tab máy tự mở / tự tải lại / đang tải dở mà không ai trả lời: nói nó đang ở đâu.
- *
- * ⛔ CHỈ LẤY TÊN MÁY CHỦ VÀ ĐƯỜNG DẪN. Phần sau dấu ? có thể mang mã đăng nhập,
- * mà câu này đi thẳng vào Telegram.
- */
-function moTaTabCam(t, { taMoTab, vuaDanhThuc, daCho }) {
-    const dau = taMoTab ? 'Máy tự mở trang bán hàng Tendoo nhưng không dùng được. '
-        : vuaDanhThuc ? 'Tab Tendoo bị Chrome cho ngủ, máy đã tải lại nhưng không dùng được. '
-        : 'Tab Tendoo đang mở nhưng không dùng được. ';
-    const cuoi = ' Chưa phát hành hóa đơn nào.';
-    if (!t) return dau + 'Tab đã bị đóng giữa chừng.' + cuoi;
-
-    let noi = '(chưa có địa chỉ)';
-    try {
-        const u = new URL(t.url || t.pendingUrl);
-        noi = u.host + u.pathname;
-    } catch (e) { /* tab chưa đi tới đâu */ }
-
-    if (t.status === 'loading') {
-        return dau + 'Đợi ' + daCho + ' giây trang vẫn chưa tải xong (mạng hoặc Tendoo chậm). '
-            + 'Tab đang ở ' + noi + '.' + cuoi;
-    }
-    const tieuDe = t.title ? ', tiêu đề "' + String(t.title).slice(0, 80) + '"' : '';
-    return dau + 'Tab đang ở ' + noi + tieuDe + '.' + cuoi;
 }
 
 /** Tìm tab Tendoo đang mở. Trả null nếu không có — KHÔNG tự mở tab mới. */

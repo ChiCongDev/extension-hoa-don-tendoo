@@ -56,7 +56,6 @@ const BO_PHAN_BAT_BUOC = [
     'HDT_DoiTaiKhoan',   // đổi tài khoản giữa các khách
     'HDT_DauGio',        // dấu giỏ, để tự dọn đúng giỏ của mình
     'HDT_CaiDat',        // đọc công tắc và độ lệch
-    'HDT_SoTungTo',      // ra tờ nào ghi sổ ngay tờ đó — thiếu là đứt giữa chừng mất tiền
 ];
 
 /**
@@ -260,17 +259,6 @@ async function xuLyMotLenh(lenh, boi) {
     let lanCuoi = null;        // kết quả tờ gần nhất
     let daThuLai = false;      // đã dùng lượt thử lại chưa — TỐI ĐA MỘT LẦN
 
-    // Sổ từng tờ: chỉ cần khi máy tự bấm. Công tắc tắt thì không có tờ nào ra.
-    const soTungTo = choBam && boi.soTungTo ? boi.soTungTo(lenh.id) : null;
-    // Những tờ đã ra KHÔNG RÚT LẠI ĐƯỢC — phải báo đúng số đã xuất thật,
-    // nếu không Sell ghi 0 trong khi tiền đã ra thật.
-    const dungGiuaChung = (ma, viSao, ketQuaCuoi) => ({
-        ok: false, ma,
-        thongBao: `Đã phát hành ${cacHoaDon.length}/${keHoach.ro.length} hóa đơn `
-            + `(${tien(daXuat)}) rồi dừng: ${viSao}`,
-        ketQua: gopKetQua({ cacHoaDon, daXuat, mucTieu, keHoach, lanCuoi: ketQuaCuoi }),
-    });
-
     for (let vong = 0; vong < keHoach.ro.length; vong++) {
         const roNay = keHoach.ro[vong];
         const to = await xuatMotHoaDon({
@@ -281,8 +269,6 @@ async function xuLyMotLenh(lenh, boi) {
             // Tờ giữa loạt phải dọn giỏ; chỉ tờ cuối cùng của khách cuối cùng
             // mới được giữ giỏ lại cho người dùng xem tận mắt.
             conKhachPhiaSau: lenh.conKhachPhiaSau || vong < keHoach.ro.length - 1,
-            truocKhiBam: soTungTo && (() => soTungTo.sapBam({
-                thu: vong + 1, tong: roNay.tong, soTo: keHoach.ro.length })),
         });
 
         lanCuoi = to;
@@ -341,8 +327,15 @@ async function xuLyMotLenh(lenh, boi) {
                 continue;
             }
 
+            // Những tờ đã ra KHÔNG RÚT LẠI ĐƯỢC — phải báo đúng số đã xuất thật,
+            // nếu không Sell ghi 0 trong khi tiền đã ra thật.
             if (daXuat > 0) {
-                return dungGiuaChung(to.ma, boCauChuaRaTo(to.thongBao) + themLoiNhac, to.ketQua);
+                return {
+                    ok: false, ma: to.ma,
+                    thongBao: `Đã phát hành ${cacHoaDon.length}/${keHoach.ro.length} hóa đơn `
+                        + `(${tien(daXuat)}) rồi dừng: ${boCauChuaRaTo(to.thongBao)}${themLoiNhac}`,
+                    ketQua: gopKetQua({ cacHoaDon, daXuat, mucTieu, keHoach, lanCuoi: to.ketQua }),
+                };
             }
             // `chuaLamGi` CHỈ đúng khi chưa tờ nào ra. Có tờ rồi mà gắn cờ này
             // là nói dối hàng đợi, và nó sẽ cho chạy lại -> hóa đơn trùng.
@@ -358,15 +351,6 @@ async function xuLyMotLenh(lenh, boi) {
 
         daXuat += Number(to.ketQua.tong) || 0;
         cacHoaDon.push(to.ketQua);
-
-        // RA TỜ NÀO GHI SỔ NGAY TỜ ĐÓ — chủ dự án duyệt 26/12/2026.
-        if (soTungTo) {
-            const conTo = vong < keHoach.ro.length - 1;
-            const ghi = await soTungTo.daRa(
-                gopKetQua({ cacHoaDon, daXuat, mucTieu, keHoach, lanCuoi: to.ketQua }), !conTo);
-            // Không ghi được mà còn tờ phía sau thì DỪNG Ở ĐÂY, giỏ đang trống.
-            if (!ghi.ok && conTo) return dungGiuaChung(ghi.ma, ghi.thongBao, to.ketQua);
-        }
     }
 
     return {
@@ -459,7 +443,7 @@ function gopKetQua({ cacHoaDon, daXuat, mucTieu, keHoach, lanCuoi }) {
  * khi có tờ nào ra.
  */
 async function xuatMotHoaDon({ boi, lenh, caiDat, choBam, tailieu,
-                               chon, tongMongDoi, danhTinh, conKhachPhiaSau, truocKhiBam }) {
+                               chon, tongMongDoi, danhTinh, conKhachPhiaSau }) {
     const { BoGio, BamThanhToan } = boi;
 
     // ── Bỏ hàng vào giỏ ─────────────────────────────────────────────────────
@@ -515,13 +499,8 @@ async function xuatMotHoaDon({ boi, lenh, caiDat, choBam, tailieu,
         return { ok: true, ketQua };
     }
 
-    // ⚠️ GHI "ĐANG BẤM TỜ NÀY" XUỐNG ĐĨA TRƯỚC KHI BẤM — xem chung/soTungTo.js.
-    // Ghi không được nghĩa là trang đã mất liên lạc với extension, tờ ra từ đây trở
-    // đi sẽ không sổ nào có. KHÔNG BẤM, rồi đi xuống phần dọn giỏ bên dưới như mọi
-    // lần hỏng trước khi bấm.
-    const ghiSo = truocKhiBam ? await truocKhiBam() : { ok: true };
     const luot = BamThanhToan.taoLuot();
-    const bam = !ghiSo.ok ? ghiSo : await luot.bam(tailieu, {
+    const bam = await luot.bam(tailieu, {
         choPhep: true, tongMongDoi,
         // Bỏ qua cảnh báo thuế CHỈ khi người dùng bật tường minh. Mặc định tắt.
         boQuaCanhBaoThue: caiDat.boQuaThue === true,
@@ -647,7 +626,6 @@ if (typeof globalThis !== 'undefined') globalThis.HDT_NhanLenh = API;
                 : null,
             docDauGio: luuDau ? () => luuDau.doc() : async () => null,
             xoaDauGio: luuDau ? () => luuDau.ghi(null) : null,
-            soTungTo: (id) => G.HDT_SoTungTo.taoPhiaTrang(G.chrome.storage.local, id),
         };
     };
 

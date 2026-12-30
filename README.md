@@ -85,7 +85,6 @@ chung/ghepTien.js      thuật toán ghép tiền (thuần tính toán, không �
 chung/khoMatKhau.js    kho mật khẩu — chìa TỰ SINH nằm ngay trong kho
 chung/dauGio.js        dấu tay của máy trên giỏ hàng, để tự dọn đúng giỏ của mình
 chung/soGhiDau.js      sổ ghi dấu, chống tạo trùng hóa đơn
-chung/soTungTo.js      ra tờ nào ghi sổ ngay tờ đó, để đứt giữa chừng vẫn biết đã ra bao nhiêu
 chung/hangDoi.js       hàng đợi tuần tự + khóa có hạn
 chung/cauNoi.js        điều phối cả loạt khách, tự mở/đóng tab Tendoo
 chung/dieuPhoi.js      điều phối MỘT khách, hai cửa chặn
@@ -94,7 +93,6 @@ chung/domReact.js      gõ vào ô nhập của React/Ant Design cho đúng các
 chung/caiDat.js        chuẩn hóa + GỘP cài đặt (một nơi duy nhất, test được)
 chung/henGio.js        logic hẹn giờ: mốc giờ, lần kế tiếp, và các cửa chặn
 chung/lichSuChay.js    lịch sử từng lần chạy: khách nào thành công, khách nào không
-chung/goiQuaTab.js     đọc doanh thu Tendoo đi qua một tab seller-v4 (mượn hoặc tự mở)
 
 sell/docBang.js        đọc bảng báo cáo của Sell (CHỈ ĐỌC)
 sell/epHomNay.js       ép bảng về đúng HÔM NAY rồi kiểm chứng bằng dòng "Từ…đến…"
@@ -108,7 +106,6 @@ tendoo/boGio.js        bỏ hàng vào giỏ trên trang POS
 tendoo/bamThanhToan.js NƠI DUY NHẤT được bấm Thanh toán
 tendoo/nhanLenh.js     nhận lệnh từ tiến trình nền
 tendoo/dangNhap.js     điền form đăng nhập
-tendoo/goiHo.js        gọi hộ phần nền: CHỈ đăng nhập và đọc tổng hóa đơn
 
 khaiBao.html/js        trang khai báo, được NHÚNG vào trang Sell bằng iframe
 popup.html/js          trạng thái + công tắc tự bấm (KHÔNG còn ô nhập nào)
@@ -219,24 +216,11 @@ Hiện có **1005 ca test**. Đáng chú ý:
   nguyên văn lý do Chrome trả về**. Nay tách ba đường, kèm nguyên văn lý do; và
   tab không trả lời thì máy **tự tải lại tab (F5) rồi thử lại đúng một lần** —
   đúng cách đã dùng sau khi đăng nhập.
-- **Trang bán hàng chậm mở thì đợi, không bỏ cả lượt.** Trang máy tự mở được hỏi
-  tối thiểu 40 giây; Chrome còn báo đang tải thì đợi tiếp, tối đa 3 phút. Tab bị
-  Chrome cho ngủ thì tải lại rồi dùng. Vẫn không được thì tin Telegram nói tab đang
-  ở đâu (chỉ tên máy chủ và đường dẫn); câu "bấm F5" chỉ còn cho tab để sẵn giữ
-  code cũ. Trong lúc đợi, lượt khác tới giờ sẽ bị từ chối chứ không dùng chung tab.
 - **Kiểm "tab đã sẵn sàng chưa" xét ĐỦ 10 bộ phận.** Bản cũ chỉ xét 5 và **thiếu
   `HDT_DoiTaiKhoan`** — nên tab nạp hụt vẫn được báo sẵn sàng rồi chết giữa
   chừng, lúc giỏ có thể đã có hàng và tài khoản có thể đã đổi. Có test đối chiếu
   danh sách này với chính manifest: đòi bộ phận nào thì manifest phải nạp file
   định nghĩa nó.
-
-- **Cột "Doanh thu Tendoo" đọc qua một tab Tendoo.** Từ 30/12/2026 cổng API Tendoo
-  trả 403 cho mọi lời gọi từ tiến trình nền của extension (nguồn
-  `chrome-extension://`), nên phần đọc nhờ một trang seller-v4 gọi hộ. Đang mở sẵn
-  tab seller-v4 thì mượn; không thì tự mở ngầm một tab `seller-v4.tendoo.vn/favicon.ico`,
-  đọc xong đóng. Trang đó chỉ cho đăng nhập và đọc tổng, không phát hành được gì.
-  Đang xuất hóa đơn thì nhường. Tendoo chê mật khẩu thì 6 giờ sau mới thử lại
-  (khai lại mật khẩu là thử ngay), để không làm khóa tài khoản.
 
 - **Giờ riêng cho từng khách.** Mỗi khách trong lịch có một ô giờ; để trống thì
   chạy theo **giờ chung**, điền vào thì chạy theo giờ của riêng mình và **giờ

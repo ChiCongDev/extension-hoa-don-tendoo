@@ -51,15 +51,13 @@ function congNgay(iso, n) {
 }
 
 /**
- * KHỐI BA THÁNG chứa ngày này — chủ dự án chốt 31/08/2026.
+ * QUÝ chứa ngày này — QUÝ LỊCH: 1-2-3 · 4-5-6 · 7-8-9 · 10-11-12.
  *
- * ⚠️ KHÔNG PHẢI QUÝ LỊCH. Các khối là 12-1-2 · 3-4-5 · 6-7-8 · 9-10-11, tức là
- * lệch một tháng so với quý kế toán thông thường. Chốt theo đúng hai ví dụ chủ
- * dự án đưa: đang tháng 8 thì ra 6-7-8, đang tháng 10 thì ra 9-10-11 — hai ví
- * dụ ấy CHỈ khớp nhau với cách chia này.
+ * ⚠️ ĐÃ ĐỔI CÁCH CHIA. Từ 31/08/2026 tới bản 2.44.0 dùng khối lệch một tháng
+ * (12-1-2 · 3-4-5 · 6-7-8 · 9-10-11). Ngày 25/12/2026 chủ dự án thấy tin nhắn
+ * ghi "Quý tháng 12-1-2" và chốt lại là quý lịch. ĐỪNG đưa cách cũ trở lại.
  *
- * Tháng bắt đầu = m − (m mod 3); ra 0 nghĩa là tháng 12 của NĂM TRƯỚC (khối
- * 12-1-2 vắt qua giao thừa — quên chỗ này là tháng 1 và 2 cộng nhầm cả năm).
+ * Quý lịch luôn nằm gọn trong MỘT năm, không vắt qua giao thừa.
  *
  * @returns {{tu:string, den:string, thang:number[]}} khoảng ngày và 3 số tháng
  */
@@ -68,25 +66,15 @@ function khoiBaThang(iso) {
     if (!m) return null;
     const nam = Number(m[1]);
     const thang = Number(m[2]);
-    let namDau = nam;
-    let thangDau = thang - (thang % 3);
-    if (thangDau === 0) { thangDau = 12; namDau = nam - 1; }
-
-    const cac = [];
-    let n = namDau;
-    let t = thangDau;
-    for (let i = 0; i < 3; i++) {
-        cac.push({ nam: n, thang: t });
-        t += 1;
-        if (t > 12) { t = 1; n += 1; }
-    }
-    const cuoi = cac[2];
-    const soNgayCuoi = new Date(Date.UTC(cuoi.nam, cuoi.thang, 0)).getUTCDate();
+    const dau = thang - ((thang - 1) % 3);
+    const cuoi = dau + 2;
+    // Ngày 0 của tháng kế tiếp = ngày cuối của tháng `cuoi`.
+    const soNgayCuoi = new Date(Date.UTC(nam, cuoi, 0)).getUTCDate();
     const hai = (x) => String(x).padStart(2, '0');
     return {
-        tu: `${cac[0].nam}-${hai(cac[0].thang)}-01`,
-        den: `${cuoi.nam}-${hai(cuoi.thang)}-${hai(soNgayCuoi)}`,
-        thang: cac.map(x => x.thang),
+        tu: `${nam}-${hai(dau)}-01`,
+        den: `${nam}-${hai(cuoi)}-${hai(soNgayCuoi)}`,
+        thang: [dau, dau + 1, cuoi],
     };
 }
 

@@ -85,6 +85,7 @@ chung/ghepTien.js      thuật toán ghép tiền (thuần tính toán, không �
 chung/khoMatKhau.js    kho mật khẩu — chìa TỰ SINH nằm ngay trong kho
 chung/dauGio.js        dấu tay của máy trên giỏ hàng, để tự dọn đúng giỏ của mình
 chung/soGhiDau.js      sổ ghi dấu, chống tạo trùng hóa đơn
+chung/soTungTo.js      ra tờ nào ghi sổ ngay tờ đó, để đứt giữa chừng vẫn biết đã ra bao nhiêu
 chung/hangDoi.js       hàng đợi tuần tự + khóa có hạn
 chung/cauNoi.js        điều phối cả loạt khách, tự mở/đóng tab Tendoo
 chung/dieuPhoi.js      điều phối MỘT khách, hai cửa chặn
@@ -216,6 +217,11 @@ Hiện có **1005 ca test**. Đáng chú ý:
   nguyên văn lý do Chrome trả về**. Nay tách ba đường, kèm nguyên văn lý do; và
   tab không trả lời thì máy **tự tải lại tab (F5) rồi thử lại đúng một lần** —
   đúng cách đã dùng sau khi đăng nhập.
+- **Trang bán hàng chậm mở thì đợi, không bỏ cả lượt.** Trang máy tự mở được hỏi
+  tối thiểu 40 giây; Chrome còn báo đang tải thì đợi tiếp, tối đa 3 phút. Tab bị
+  Chrome cho ngủ thì tải lại rồi dùng. Vẫn không được thì tin Telegram nói tab đang
+  ở đâu (chỉ tên máy chủ và đường dẫn); câu "bấm F5" chỉ còn cho tab để sẵn giữ
+  code cũ. Trong lúc đợi, lượt khác tới giờ sẽ bị từ chối chứ không dùng chung tab.
 - **Kiểm "tab đã sẵn sàng chưa" xét ĐỦ 10 bộ phận.** Bản cũ chỉ xét 5 và **thiếu
   `HDT_DoiTaiKhoan`** — nên tab nạp hụt vẫn được báo sẵn sàng rồi chết giữa
   chừng, lúc giỏ có thể đã có hàng và tài khoản có thể đã đổi. Có test đối chiếu

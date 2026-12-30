@@ -16,6 +16,7 @@ importScripts(
     'chung/nhipDo.js',
     'chung/diaChiTendoo.js',        // trước cauNoi, doiTaiKhoan, boNoi — cả ba cần nó
     'chung/soGhiDau.js',
+    'chung/soTungTo.js',            // trước cauNoi
     'chung/hangDoi.js',
     'chung/cauNoi.js',
     'chung/khoMatKhau.js',
@@ -36,10 +37,6 @@ importScripts(
     // cần nó để tự đọc doanh thu bằng thẻ đã cất, KHÔNG phải mở tab.
     'tendoo/boNoi.js',
 );
-
-// Bộ đọc hai con số cho tin nhắn Telegram, có nhớ ngắn hạn để một loạt nhiều
-// khách chỉ tốn MỘT lần gọi Sell.
-const docKeToanQuy = self.HDT_DocKeToanQuy.taoBoDoc();
 
 /** Tab mình tự mở thì tự dọn. Tab người dùng đang mở thì để nguyên. */
 function dongTabNeuTuMo(tab) {
@@ -80,6 +77,10 @@ const KHOA_DEVICE_ID = 'hdt-device-id';
 const KHOA_CAI_DAT = 'hdt-cai-dat-bang-thu';
 const KHOA_KET_QUA_HEN = 'hdt-ket-qua-hen-gio';
 const KHOA_DAY_SELL = 'hdt-day-ve-sell';
+
+// Cờ "đang có lượt chạy", dùng chung cho mọi cầu nối trong tiến trình này — xem
+// chung/cauNoi.js. Nằm trong bộ nhớ: tiến trình nền tắt là tự mất, không kẹt.
+const coChayChung = { den: 0, cua: null };
 
 const luuTru = (khoa) => ({
     async doc() {
@@ -488,8 +489,91 @@ async function tinhTrangKho() {
     return { coKho: !!kho, dangMo: dungDuoc, khoCu: !!kho && !dungDuoc, khach };
 }
 
-/** Dựng lại cầu nối mỗi lần dùng — tiến trình nền có thể đã bị giết giữa chừng. */
-async function dungCauNoi() {
+// ════════════════════════════════════════════════════════════════════════════
+//  THU HỒI LỆNH ĐỨT GIỮA CHỪNG — chủ dự án duyệt 26/12/2026, xem chung/soTungTo.js
+//
+//  Chrome tắt, máy sập, hay bấm tải lại extension lúc đang chạy thì không còn ai báo
+//  kết quả cho khách đang làm dở. Tới bản 2.45.3 khách ấy mất hẳn: Tendoo có hóa đơn,
+//  Sell không có dòng nào, Telegram im. Nay tờ nào ra cũng đã nằm trong sổ từng tờ,
+//  nên ở đây chỉ việc đọc lại rồi báo, đi đúng con đường của một khách vừa xong.
+// ════════════════════════════════════════════════════════════════════════════
+
+const TEN_CHUONG_THU_HOI = 'hdt-thu-hoi-lenh-dut';
+
+/**
+ * Mã của LẦN CHẠY NÀY của tiến trình nền. Chrome tắt nó đi rồi dựng lại là ra mã mới,
+ * nhờ vậy biết được phiếu nào là của mình, phiếu nào mồ côi.
+ */
+const PHIEN_NEN = Date.now() + '-' + Math.random();
+const soTungTo = () => self.HDT_SoTungTo.taoPhiaNen(chrome.storage.local, PHIEN_NEN);
+
+/** Hẹn ngó lại. Mỗi khách mới hẹn lại từ đầu, nên lượt êm thì chuông chỉ kêu một lần sau cùng. */
+function henThuHoi() {
+    try {
+        chrome.alarms.create(TEN_CHUONG_THU_HOI, {
+            delayInMinutes: self.HDT_NhipDo.CHUONG_THU_HOI_PHUT,
+        });
+    } catch (e) { /* việc phụ: còn hai lưới khác là lúc mở Chrome và lúc chạy lượt sau */ }
+}
+
+let hangBaoLenhDut = Promise.resolve();
+
+/**
+ * Đóng những lệnh mồ côi rồi báo chúng sang Sell và Telegram. KHÔNG BAO GIỜ ném.
+ *
+ * ⚠️ Chỉ đợi phần ĐÓNG (vài mili-giây, trong kho). Phần báo đi qua mạng thì chạy riêng:
+ * lượt hóa đơn sắp chạy không được đợi Telegram của lượt trước.
+ *
+ * @param {boolean} ngay  xem dongMoCoi() trong chung/soTungTo.js
+ */
+async function thuHoiLenhDut(ngay) {
+    try {
+        const ds = await soTungTo().dongMoCoi(ngay);
+        hangBaoLenhDut = hangBaoLenhDut.then(() => baoLenhDut(ds))
+            .then((con) => { if (con) henThuHoi(); }, henThuHoi);
+    } catch (e) { henThuHoi(); }                 // kho không đọc được -> lần chuông sau thử lại
+}
+
+/** @returns {Promise<boolean>} còn phiếu nào chưa xong không — còn thì phải hẹn ngó lại */
+async function baoLenhDut(ds) {
+    const so = soTungTo();
+    for (const id of ds) {
+        const { phieu, so: soTo } = await so.doc(id);
+        if (!phieu) continue;                    // lần thu hồi ngay trước đã báo xong rồi
+
+        const tra = self.HDT_SoTungTo.ketLuan(soTo, self.HDT_SoTungTo.VI_SAO.MAY_TAT);
+        const loai = tra.ok ? 'xong' : (tra.ma === 'KHONG_RO' ? 'treo' : 'loi');
+        const dong = self.HDT_DayVeSell.dongTuTienDo(
+            { ...tra, loai, lenh: phieu }, phieu.ngay, soTo ? soTo.luc : phieu.moLuc);
+
+        // Dòng này vào hàng gửi Sell ĐÚNG MỘT LẦN; những lần nhắn lại sau chỉ đẩy nốt
+        // hàng chờ. Nhắn lại có thể kéo dài cả buổi, mà trong lúc ấy người dùng có thể
+        // đã tự sửa ô này bên Sell.
+        await daySangSell(phieu.daGhiSell ? null : dong);
+        if (!phieu.daGhiSell) {
+            await so.ghiPhieu({ ...phieu, dong: true, daGhiSell: true, baoTu: Date.now() });
+        }
+        const kq = await baoTelegram(await themSoKeToan(dong));
+        const quaHan = phieu.baoTu && Date.now() - phieu.baoTu > self.HDT_NhipDo.HAN_NHAN_BU;
+        if ((kq && !kq.hong) || quaHan) await so.xoa(id);
+    }
+    return so.conPhieu();
+}
+
+/**
+ * Dựng lại cầu nối mỗi lần dùng — tiến trình nền có thể đã bị giết giữa chừng.
+ *
+ * @param {string|null} ngaySoLieu  ngày của số liệu đang chạy, để lệnh có đứt thì báo
+ *                                  lại vẫn đúng ngày
+ */
+async function dungCauNoi(ngaySoLieu) {
+    // Lượt mới sắp dùng chính tab Tendoo ấy: đóng lệnh của lượt đã đứt TRƯỚC, để trang
+    // cũ (nếu còn sống) không bấm chen vào. Khóa còn hạn thì có thể lượt kia vẫn đang
+    // chạy — lượt này sẽ bị khóa chặn lại, đừng cắt ngang nó.
+    const khoa = await luuTru(KHOA_KHOA_CHAY).doc();
+    await thuHoiLenhDut(!(khoa && Number(khoa.hetHanLuc) > Date.now()));
+
+    const tungTo = soTungTo();
     const so = self.HDT_SoGhiDau.taoSo(luuTru(KHOA_SO));
     await so.nap();
     const hangDoi = self.HDT_HangDoi.taoHangDoi({
@@ -506,6 +590,10 @@ async function dungCauNoi() {
         guiToiTab: guiTab,
         docUrlTab,
         truocMoiKhach: await taoMocDoiTaiKhoan(),
+        soTungTo: {
+            mo: (lenh) => { henThuHoi(); return tungTo.mo(lenh, ngaySoLieu); },
+            chot: tungTo.chot,
+        },
 
         // Tự mở tab Tendoo khi chưa có. Mở tab THẬT, nhìn thấy được: Chrome bóp
         // thời gian chờ ở tab ẩn, mà trang POS là ứng dụng nặng — chạy ngầm rất
@@ -517,6 +605,19 @@ async function dungCauNoi() {
             return tab && tab.id != null ? { id: tab.id, url: tab.url } : null;
         },
         dongTab: (tabId) => chrome.tabs.remove(tabId),
+        coChayChung,
+
+        // Tab đang tải hay đã xong, ở đâu. Đã đóng -> null.
+        xemTab: (tabId) => chrome.tabs.get(tabId).then(
+            (t) => ({ status: t.status, url: t.url, pendingUrl: t.pendingUrl, title: t.title }),
+            () => null),
+
+        // Tab bị Chrome cho ngủ: tải lại rồi đưa lên trước — cùng lẽ với moTab, trang
+        // bán hàng chạy ở tab ẩn rất dễ treo giữa chừng.
+        danhThucTab: async (tabId) => {
+            await chrome.tabs.reload(tabId).catch(() => {});
+            await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+        },
     });
 }
 
@@ -673,14 +774,26 @@ async function baoBoLenhCu(dsBo, moc) {
     } catch (e) { /* cố ý nuốt */ }
 }
 
-async function themSoKeToan(dong) {
+/**
+ * Gắn hai con số từ sổ kế toán vào dòng (hoặc mảng dòng) sắp báo Telegram.
+ *
+ * ⚠️ MỖI LẦN GỌI MỘT BỘ ĐỌC MỚI, đừng đưa bộ đọc ra dùng chung cho cả tiến
+ * trình nền. Từ 31/08 tới bản 2.45.0 nó nằm chung, nhớ 20 giây: hai khách xong
+ * cách nhau dưới 20 giây thì tin của khách sau lấy lại số đã đọc cho khách
+ * trước, thiếu đúng tờ vừa xuất. Người gọi luôn ghi sổ Sell XONG rồi mới tới
+ * đây, nên đọc mới từ lúc này là chắc chắn gồm tờ ấy.
+ *
+ * `boDoc` chỉ để các dòng trong CÙNG MỘT MẢNG chung nhau một lần gọi Sell.
+ */
+async function themSoKeToan(dong, boDoc) {
     try {
+        const docKeToanQuy = boDoc || self.HDT_DocKeToanQuy.taoBoDoc();
         // ⚠️ NHẬN CẢ MẢNG. Lưới an toàn cuối loạt gửi một mảng dòng; không lo
         // nhánh ấy thì tin của nó thiếu hẳn hai dòng, và cùng một lượt chạy ra
         // hai kiểu tin nhắn khác nhau tuỳ đường nào gửi được trước.
         if (Array.isArray(dong)) {
             const ra = [];
-            for (const x of dong) ra.push(await themSoKeToan(x));
+            for (const x of dong) ra.push(await themSoKeToan(x, docKeToanQuy));
             return ra;
         }
         const c = await khoCaiDat.doc();
@@ -742,6 +855,36 @@ async function daySangSell(dongMoi) {
 }
 
 /**
+ * Những chuỗi "ghi Sell → đọc số quý → nhắn Telegram" đang chạy dở, mỗi khách
+ * vừa xong một chuỗi. Vòng xuất hóa đơn không đợi chúng, nhưng bước rà lại cuối
+ * loạt thì phải đợi — nên chuỗi nào chưa xong đều ghi tên ở đây.
+ */
+const chuoiDangBao = new Set();
+
+/**
+ * Đợi các chuỗi đang chạy dở xong rồi mới rà lại — chủ dự án duyệt 26/12/2026.
+ *
+ * ⚠️ Tới bản 2.45.1 bước rà chạy song song với chuỗi của khách CUỐI. Tin của
+ * khách ấy gửi hỏng thì mất luôn: lúc rà, dấu "đã báo" còn nằm đó nên bị bỏ qua,
+ * dấu gỡ ra rồi thì không còn ai gửi lại. Hoặc hai bên mở sổ đúng cùng lúc và
+ * nhắn hai lần. Loạt một khách thì khách ấy luôn là khách cuối.
+ *
+ * Đợi CÓ HẠN: một chuỗi treo không được kéo cả lượt treo theo. Hết hạn thì đi
+ * tiếp như bản cũ, và bỏ chuỗi ấy ra để loạt sau khỏi đợi nó thêm lần nữa.
+ */
+async function doiBaoXong() {
+    const dang = [...chuoiDangBao];
+    if (!dang.length) return;
+    let hen;
+    await Promise.race([
+        Promise.all(dang),
+        new Promise(r => { hen = setTimeout(r, self.HDT_NhipDo.HAN_DOI_BAO_CUOI_LOAT); }),
+    ]);
+    clearTimeout(hen);
+    for (const c of dang) chuoiDangBao.delete(c);
+}
+
+/**
  * Móc chạy SAU MỖI KHÁCH: khách nào vừa xong là đẩy sang Sell ngay.
  *
  * ⚠️ ĐỪNG ĐỢI HẾT LOẠT. Trước đây chỉ gửi một lần ở cuối; loạt bị ngắt giữa
@@ -750,12 +893,16 @@ async function daySangSell(dongMoi) {
  *
  * Mã chống trùng lấy từ id lệnh, nên lần gửi ở cuối loạt chỉ cập nhật lại
  * chính dòng này, không sinh dòng mới.
+ *
+ * `daGhi` (Map) nhận lại từng dòng vừa gửi, để lần gửi cuối loạt không đè mất
+ * số tiền thật đã ra — xem `giuPhanDaRa`.
  */
-function taoMocDaySell(ngaySoLieu) {
+function taoMocDaySell(ngaySoLieu, daGhi) {
     return (tienDo) => {
         try {
             const dong = self.HDT_DayVeSell.dongTuTienDo(tienDo, ngaySoLieu, Date.now());
             if (!dong) return;
+            if (daGhi) daGhi.set(dong.ma_lenh, dong);
             // ⚠️ THỨ TỰ CÓ Ý: ghi sổ Sell XONG rồi mới đi đọc hai con số cho tin
             // nhắn — chủ dự án chốt 31/08/2026 là số quý phải GỒM CẢ TỜ VỪA
             // XUẤT. Chạy song song như trước thì có lần kịp có lần không, và
@@ -763,10 +910,15 @@ function taoMocDaySell(ngaySoLieu) {
             //
             // Vẫn KHÔNG await ở đây: cả chuỗi này bắn đi rồi trả về ngay, nên
             // vòng phát hành hóa đơn không chậm thêm một giây nào.
-            (async () => {
+            const chuoi = (async () => {
                 await daySangSell(dong);
                 await baoTelegram(await themSoKeToan(dong));
+                // Báo xong rồi mới bỏ sổ từng tờ của khách này. Đứt trước dòng này
+                // thì lần mở máy sau báo lại; Sell và Telegram đều tự chống trùng.
+                await soTungTo().xoa(dong.ma_lenh);
             })().catch(() => { /* việc phụ, nuốt lỗi */ });
+            chuoiDangBao.add(chuoi);
+            chuoi.then(() => chuoiDangBao.delete(chuoi));
         } catch (e) { /* cố ý nuốt */ }
     };
 }
@@ -781,13 +933,16 @@ const ghiKetQuaHen = (o) => chrome.storage.local
  * ngồi xem, nên đè xong là mất sạch dấu vết. Vẫn ghi ô cũ (màn hình đang đọc
  * nó) NHƯNG thêm bản ghi đầy đủ vào lịch sử.
  */
-async function ghiLichSu(banGhi) {
+async function ghiLichSu(banGhi, daGhi) {
     try {
         const KHOA = self.HDT_LichSuChay.KHOA;
         const k = await chrome.storage.local.get(KHOA);
         const ds = self.HDT_LichSuChay.themVao(k[KHOA], banGhi);
         await chrome.storage.local.set({ [KHOA]: ds });
     } catch (e) { /* mất lịch sử không được phép làm hỏng lần chạy */ }
+
+    // ⚠️ SAU khi lưu lịch sử. Từ đây trở xuống chỉ dùng để gửi đi (Sell, Telegram).
+    banGhi = self.HDT_DayVeSell.giuPhanDaRa(banGhi, daGhi);
 
     // Đẩy thêm một bản sao sang Sell — LƯỚI AN TOÀN cho đường gửi-từng-khách.
     // Gửi trùng không sao: mã chống trùng lấy từ id lệnh nên Sell cập nhật lại
@@ -802,6 +957,7 @@ async function ghiLichSu(banGhi) {
     // không tới. Sổ chống trùng lo phần không gửi lại cái đã gửi — và đây cũng
     // chính là LẦN THỬ LẠI của những tin vừa hỏng (chúng đã được trả chỗ).
     try {
+        await doiBaoXong();
         await baoTelegram(await themSoKeToan(self.HDT_DayVeSell.goiTuBanGhi(banGhi)));
     } catch (e) { /* cố ý nuốt */ }
 
@@ -828,7 +984,7 @@ function banDangChay() {
     try { return String(chrome.runtime.getManifest().version || ''); } catch (e) { return ''; }
 }
 
-async function ghiKetQuaVaLichSu(o, trongLich) {
+async function ghiKetQuaVaLichSu(o, trongLich, daGhi) {
     await ghiKetQuaHen(o);
     // ⚠️ BÁO LỆNH CŨ BỊ BỎ — chủ dự án chốt 31/08/2026. Đây là chỗ DUY NHẤT cả
     // hai lối (hẹn giờ và chạy tay) đi qua, nên móc ở đây là đủ một lần.
@@ -844,7 +1000,7 @@ async function ghiKetQuaVaLichSu(o, trongLich) {
         nguon: o.nguon || self.HDT_LichSuChay.NGUON.HEN_GIO,
         moc: o.moc, ngay: o.ngay, chay: o.chay, lyDo: o.lyDo, thongBao: o.thongBao,
         trongLich: trongLich || [], thieu: o.thieu, ketQua: o.ketQua,
-    }));
+    }), daGhi);
 }
 
 /** Địa chỉ trang báo cáo Sell mà lịch đã ghi lại. Chưa có thì không đoán bừa. */
@@ -997,9 +1153,11 @@ async function chayTheoHen(moc) {
         return;
     }
 
-    const cn = await dungCauNoi();
+    const ngayCuaSo = (ngaySL && ngaySL.tu) || null;
+    const cn = await dungCauNoi(ngayCuaSo);
     // Gửi sang Sell NGAY sau mỗi khách, không đợi hết loạt.
-    const tra = await cn.taoHoaDon(dsChay, taoMocDaySell(ngaySL && ngaySL.tu));
+    const daGhi = new Map();
+    const tra = await cn.taoHoaDon(dsChay, taoMocDaySell(ngayCuaSo, daGhi));
     // ⚠️ KHÔNG được đóng đinh `chay: true`. Cầu nối có năm đường bỏ cuộc ở TẦNG
     // LƯỢT (đang chạy dở, không có tab, tab chưa sẵn sàng, giao diện lạ, giỏ còn
     // hàng) — cả năm đều trả về TRƯỚC khi đụng tới khách nào. Khai là "đã chạy"
@@ -1008,7 +1166,7 @@ async function chayTheoHen(moc) {
         moc, chay: self.HDT_LichSuChay.daChay(tra),
         lyDo: (tra && tra.ly_do) || '', thongBao: (tra && tra.thongBao) || '',
         thieu, ngay: ngaySL, soKhach: dsChay.length, ketQua: tra,
-    }, trongLich);
+    }, trongLich, daGhi);
     dongTabNeuTuMo(tab);
 }
 
@@ -1085,6 +1243,10 @@ chrome.alarms.onAlarm.addListener((bao) => {
         quetDoanhThuTendoo().catch(() => {});
         return;
     }
+    if (bao && bao.name === TEN_CHUONG_THU_HOI) {
+        thuHoiLenhDut(false);
+        return;
+    }
 
     const moc = self.HDT_HenGio.mocTuTen(bao && bao.name);
     if (!moc) return;      // báo thức không phải của mình -> kệ
@@ -1098,14 +1260,18 @@ chrome.alarms.onAlarm.addListener((bao) => {
 // Chrome vừa mở lại -> dựng lại báo thức VÀ gửi bù phần còn đọng trong hàng chờ.
 chrome.runtime.onStartup.addListener(() => {
     dungLaiBaoThuc().catch(() => {});
-    daySangSell().catch(() => {});
+    // Gửi bù xong rồi mới thu hồi: hai việc cùng ghi vào một hàng chờ gửi Sell.
+    daySangSell().then(() => thuHoiLenhDut(true));
+    henThuHoi();     // mạng chưa vào thì gửi bù có thể treo — năm phút nữa còn lần khác
     dungChuongQuet().catch(() => {});
     // Dọn thẻ đã chết cho kho khỏi phình. Việc phụ, hỏng cũng kệ.
     khoThe().donThe().catch(() => {});
 });
 chrome.runtime.onInstalled.addListener(() => {
     dungLaiBaoThuc().catch(() => {});
-    daySangSell().catch(() => {});
+    // Bấm tải lại extension lúc đang chạy cũng rơi vào đây.
+    daySangSell().then(() => thuHoiLenhDut(true));
+    henThuHoi();
     dungChuongQuet().catch(() => {});
 });
 
@@ -1138,8 +1304,9 @@ chrome.runtime.onMessage.addListener((tin, nguoiGui, traLoi) => {
         // Chạy TAY cũng ghi lịch sử: một nguồn sự thật duy nhất cho cả hai lối,
         // để mở bảng lịch sử ra là thấy hết chứ không phải nhớ mình đã bấm gì.
         const dsTay = (tin.danhSach || []).map(k => ({ maKH: k.maKH, tenKH: k.tenKH }));
-        const mocDaySellTay = taoMocDaySell(tin.ngaySoLieu || null);
-        dungCauNoi()
+        const daGhi = new Map();
+        const mocDaySellTay = taoMocDaySell(tin.ngaySoLieu || null, daGhi);
+        dungCauNoi(tin.ngaySoLieu || null)
             .then(cn => cn.taoHoaDon(tin.danhSach, (tienDo) => {
                 // Gửi sang Sell NGAY sau mỗi khách. Chạy tay thì ngày số liệu
                 // là khoảng đang hiện trên bảng — không có thì lùi về ngày máy.
@@ -1158,7 +1325,7 @@ chrome.runtime.onMessage.addListener((tin, nguoiGui, traLoi) => {
                     chay: self.HDT_LichSuChay.daChay(kq),
                     lyDo: (kq && kq.ly_do) || '', thongBao: (kq && kq.thongBao) || '',
                     trongLich: dsTay, ketQua: kq,
-                }));
+                }), daGhi);
                 return kq;
             })
             .then(traLoi)

@@ -83,6 +83,37 @@ const NHIP_DO = {
     // diện. Thà thiếu một nút còn hơn treo một bộ theo dõi DOM suốt phiên làm
     // việc của người dùng.
     HAN_CHO_THANH_CONG_CU: 20000,
+    // Hết loạt, bước rà lại đợi những tin Telegram còn đang gửi dở — tối đa
+    // chừng này. Xong là đi ngay, nên bình thường chỉ mất một hai giây.
+    // ⚠️ PHẢI NGẮN HƠN 30 GIÂY: Chrome tắt tiến trình nền khi một lời gọi mạng
+    // treo quá 30 giây, đợi sát mức ấy là bị tắt trước khi kịp gửi bù cho ai.
+    HAN_DOI_BAO_CUOI_LOAT: 20000,
+
+    // ── Sổ từng tờ (chung/soTungTo.js) ──────────────────────────────────────
+    // Một lần ghi/đọc kho thường mất vài mili-giây. Không trả lời trong hạn này
+    // thì coi là hỏng: trang vừa mất extension có lời gọi treo mãi không về.
+    HAN_GHI_SO: 5000,
+    NHIP_GHI_LAI_SO: 300,         // nghỉ giữa hai lần thử ghi
+    // Tiến trình nền đã chết mà cuốn sổ im chừng này -> coi như trang Tendoo cũng
+    // chết. Phải dài hơn một tờ chậm nhất, để không cắt ngang một khách mà trang
+    // vẫn đang xuất nốt.
+    HAN_COI_LA_DUT: 3 * 60 * 1000,
+    CHUONG_THU_HOI_PHUT: 5,       // bao lâu ngó lại xem có lệnh nào đứt mà chưa ai báo
+    // Telegram hỏng thì nhắn lại lệnh đứt trong chừng này rồi thôi. Máy vừa mở mà
+    // mạng chưa vào là chuyện thường; sai token thì nhắn cả tháng cũng thế.
+    HAN_NHAN_BU: 24 * 60 * 60 * 1000,
+
+    // ── Chờ trang bán hàng mở xong (chung/cauNoi.js) ────────────────────────
+    // Trang máy tự mở được hỏi "sẵn sàng chưa" mỗi giây, tối thiểu 40 lần. Chrome
+    // còn báo ĐANG TẢI thì đợi tiếp, tối đa chừng này giây: buổi tối Tendoo có hôm
+    // trả lời rất chậm, mà bỏ cuộc ở giây 40 là mất trắng cả lượt.
+    GIAY_CHO_TRANG_CON_TAI: 180,
+    // Trang vừa tải xong thì hỏi thêm chừng này lần: Chrome chèn code của mình
+    // muộn hơn lúc "tải xong" một nhịp.
+    SO_LAN_HOI_SAU_KHI_TAI: 5,
+    // Cờ "đang có lượt chạy" trong tiến trình nền tự hết sau chừng này, để một
+    // lượt treo cứng không chặn luôn các lượt sau. Phải dài hơn lần chờ ở trên.
+    HAN_CO_DANG_CHAY: 5 * 60 * 1000,
 };
 
 if (typeof module !== 'undefined' && module.exports) module.exports = NHIP_DO;

@@ -12,6 +12,9 @@ function ghiChu(chu) { cacCa.push({ ghiChu: chu }); }
 
 async function chay(tieuDe) {
     console.log('\n' + tieuDe + '\n');
+    // Một bài treo mãi (lời hứa không bao giờ về) thì Node hết việc và thoát êm với mã 0,
+    // trông như đạt hết. Coi là hỏng cho tới khi chạy tới dòng cuối.
+    process.exitCode = 1;
     for (const ca of cacCa) {
         if (ca.ghiChu) { console.log('  ' + ca.ghiChu); continue; }
         try {

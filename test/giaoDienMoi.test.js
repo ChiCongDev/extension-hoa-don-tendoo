@@ -47,7 +47,7 @@ function hoiSanSang(duongDan) {
     };
     for (const t of ['HDT_BoNoi', 'HDT_DocSanPham', 'HDT_DanhTinh', 'HDT_GhepTien',
                      'HDT_ChiaHoaDon', 'HDT_DomReact', 'HDT_BamThanhToan',
-                     'HDT_DoiTaiKhoan', 'HDT_DauGio', 'HDT_CaiDat']) {
+                     'HDT_DoiTaiKhoan', 'HDT_DauGio', 'HDT_CaiDat', 'HDT_SoTungTo']) {
         cuaSo[t] = {};
     }
     cuaSo.HDT_BoGio = { docCacDongGio: () => [] };

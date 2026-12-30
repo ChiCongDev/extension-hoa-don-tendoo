@@ -4,7 +4,7 @@
 //  ĐỌC HAI CON SỐ CHO TIN NHẮN TELEGRAM — chủ dự án chốt 31/08/2026.
 //
 //    · doanh thu HÔM NAY của khách
-//    · tổng TIỀN XUẤT HÓA ĐƠN của khối ba tháng đang chứa hôm nay
+//    · tổng TIỀN XUẤT HÓA ĐƠN của quý (quý lịch) đang chứa hôm nay
 //
 //  ── VÌ SAO HỎI SELL CHỨ KHÔNG TỰ TÍNH ────────────────────────────────────
 //  Extension biết số nó vừa xuất, nhưng lượt "tiền/ngày" KHÔNG đọc bảng doanh
@@ -30,13 +30,13 @@
 
 const DUONG_BANG = '/api/extension/hoa-don/ke-toan-bang';
 
-/** Giữ kết quả bấy lâu rồi mới hỏi lại. Một loạt vài khách chỉ tốn một lần gọi. */
+/** Giữ kết quả bấy lâu rồi mới hỏi lại. Một mảng nhiều dòng chỉ tốn một lần gọi. */
 const HAN_NHO_MS = 20 * 1000;
 
 const chuoi = (v) => String(v == null ? '' : v).trim();
 
 /**
- * Hỏi Sell hai con số cho MỘT ngày (theo khối ba tháng chứa ngày ấy).
+ * Hỏi Sell hai con số cho MỘT ngày (theo quý chứa ngày ấy).
  *
  * @param {object} caiDat   cần `sellUrl` và `sellToken`
  * @param {string} ngay     "YYYY-MM-DD" theo giờ Việt Nam
@@ -105,10 +105,12 @@ async function docQua(caiDat, ngay, khoi, layFetch) {
 /**
  * Bọc `docQua` bằng một chỗ nhớ ngắn hạn.
  *
- * ⚠️ Một loạt chạy có nhiều khách, mỗi khách một tin nhắn. Không nhớ lại thì
- * mỗi tin là một lần gọi Sell với đúng cùng một khoảng ngày — tốn vô ích và làm
- * chậm chuỗi thông báo. Hạn nhớ để NGẮN (20 giây) vì con số phải bao gồm tờ vừa
- * xuất: nhớ lâu là tin của khách sau đọc phải số cũ.
+ * ⚠️ CHỈ DÙNG TRONG MỘT LẦN SOẠN TIN. Lưới an toàn cuối loạt soạn cả mảng dòng
+ * một lượt; không nhớ lại thì mỗi dòng là một lần gọi Sell với đúng cùng một
+ * khoảng ngày — tốn vô ích.
+ *
+ * ⛔ Đừng giữ một bộ đọc cho nhiều tin của nhiều khách: con số phải gồm cả tờ
+ * vừa xuất, mà bộ đọc không biết giữa hai lần hỏi Sell vừa ghi thêm tờ nào.
  */
 function taoBoDoc({ layFetch, dongHo } = {}) {
     const gio = dongHo || (() => Date.now());

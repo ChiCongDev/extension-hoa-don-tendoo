@@ -20,8 +20,9 @@
 //  ── LẤY THẺ THẾ NÀO ────────────────────────────────────────────────────────
 //  Tầng trên (background.moBoNoiTheoThe) lo việc có thẻ: ưu tiên thẻ còn hạn
 //  trong kho, không có thì TỰ ĐĂNG NHẬP BẰNG API (chung/dangNhapApi.js) — không
-//  mở tab, không đổi tài khoản trên trang. Bộ quét ở đây chỉ nhận `moBoNoi`:
-//  trả bộ nối thì đọc, trả null thì ghi "không lấy được" kèm lý do.
+//  đổi tài khoản trên trang. Lời gọi đi qua một tab seller-v4 (chung/goiQuaTab.js).
+//  Bộ quét ở đây chỉ nhận `moBoNoi`: trả bộ nối thì đọc, trả null thì ghi "không
+//  lấy được" kèm lý do.
 //
 //  ── MỘT NGÀY MỘT DÒNG ──────────────────────────────────────────────────────
 //  Hỏi Tendoo theo TỪNG NGÀY chứ không hỏi cả khoảng một lần. Lý do: trang Kế
@@ -146,7 +147,10 @@ async function docMotNgay(boNoi, ngayISO) {
     } catch (e) {
         // LoiTendoo mang sẵn mã: HET_PHIEN / QUA_HAN_CHO / MAT_MANG / MAY_CHU_LOI
         const ma = (e && e.ma) || 'LOI_LA';
-        return { ok: false, ma, thongBao: LOI_DE_HIEU[ma] || LOI_DE_HIEU.LOI_LA };
+        // Mã HTTP chỉ là con số, không mang bí mật — mà thiếu nó thì nhìn cột
+        // không đoán nổi Tendoo sập (5xx) hay lời gọi của mình đã lỗi thời (4xx).
+        const so = ma === 'MAY_CHU_LOI' && Number.isInteger(e.trangThai) ? ` (mã ${e.trangThai})` : '';
+        return { ok: false, ma, thongBao: (LOI_DE_HIEU[ma] || LOI_DE_HIEU.LOI_LA) + so };
     }
     const boc = DocTongTendoo.boc(tho);
     if (!boc.ok) return { ok: false, ma: boc.ma, thongBao: boc.thongBao };
@@ -159,7 +163,8 @@ async function docMotNgay(boNoi, ngayISO) {
  * @param {object} p
  * @param {{maKH:string, tenKH?:string}} p.khach
  * @param {(maKH:string)=>Promise<object|null>} p.moBoNoi  dựng bộ nối theo thẻ
- *        của khách; trả null nghĩa là CHƯA CÓ THẺ DÙNG ĐƯỢC.
+ *        của khách; trả null hoặc {khongCoThe, lyDo} nghĩa là CHƯA CÓ THẺ DÙNG
+ *        ĐƯỢC. ⛔ `lyDo` đi thẳng vào Sell — chỉ được là câu cố định, không bí mật.
  * @param {string[]} p.ngayCanLay
  * @param {()=>number} [p.dongHo]
  */
@@ -169,7 +174,7 @@ async function quetMotKhach({ khach, moBoNoi, ngayCanLay, dongHo }) {
     if (!maKH) return { maKH: '', banGhi: [], heThong: 'THIEU_MA_KHACH' };
 
     const boNoi = await moBoNoi(maKH);
-    if (!boNoi) {
+    if (!boNoi || boNoi.khongCoThe) {
         // Tới đây nghĩa là đã thử ĐĂNG NHẬP API mà vẫn không có thẻ — tức tài
         // khoản chưa khai báo, sai tài khoản/mật khẩu, hoặc Tendoo đang bận.
         // Ghi CẢ dòng lỗi cho ngày mới nhất để trên trang hiện "không lấy được
@@ -181,8 +186,9 @@ async function quetMotKhach({ khach, moBoNoi, ngayCanLay, dongHo }) {
                 ten_khach_hang: String((khach && khach.tenKH) || ''),
                 ngay,
                 lay_luc: luc,
-                loi: 'Không đăng nhập được Tendoo cho khách này — hãy kiểm tra '
-                   + 'tài khoản và mật khẩu đã khai (nút chìa khóa), hoặc thử lại sau.',
+                loi: (boNoi && boNoi.lyDo)
+                    || ('Không đăng nhập được Tendoo cho khách này — hãy kiểm tra '
+                      + 'tài khoản và mật khẩu đã khai (nút chìa khóa), hoặc thử lại sau.'),
             })),
         };
     }

@@ -34,8 +34,11 @@
 // ============================================================================
 
 // Coi như đã chết khi còn dưới mức này — đi lấy thẻ mới trước, đừng để một
-// lượt quét dài bắt đầu bằng thẻ sắp tắt rồi chết giữa chừng.
+// lượt quét dài bắt đầu bằng thẻ sắp tắt rồi chết giữa chừng. Thẻ sống ngắn
+// (dưới một ngày) thì lề là 1/4 đời nó: giữ lề 6 giờ là thẻ vừa lấy về đã bị coi
+// là hỏng, và lượt nào cũng đăng nhập lại.
 const LE_AN_TOAN_MS = 6 * 60 * 60 * 1000;      // 6 giờ
+const LE_TOI_THIEU_MS = 60 * 1000;
 
 /**
  * Đọc hạn dùng ghi trong thẻ.
@@ -111,11 +114,17 @@ function cungCuaHang(a, b) {
     return x === y;
 }
 
-/** Thẻ còn dùng được không (tính cả lề an toàn). */
-function conDung(the, bayGio) {
+/**
+ * Thẻ còn dùng được không (tính cả lề an toàn).
+ * @param {number} [ghiLuc] lúc cất thẻ, để biết thẻ sống ngắn hay dài. Không có
+ *        thì coi là thẻ dài, lề đủ 6 giờ.
+ */
+function conDung(the, bayGio, ghiLuc) {
     const han = hanCuaThe(the);
     if (han === null) return false;
-    return han - (bayGio || Date.now()) > LE_AN_TOAN_MS;
+    const doi = Number(ghiLuc) > 0 ? han - Number(ghiLuc) : Infinity;
+    const le = Math.min(LE_AN_TOAN_MS, Math.max(LE_TOI_THIEU_MS, doi / 4));
+    return han - (bayGio || Date.now()) > le;
 }
 
 /**
@@ -153,7 +162,7 @@ function taoKhoThe(kho) {
     async function docKemTheHe(maKH, bayGio) {
         const o = await tatCa();
         const bg = o.the[String(maKH || '').trim()];
-        if (!bg || !conDung(bg.the, bayGio)) return null;
+        if (!bg || !conDung(bg.the, bayGio, bg.ghiLuc)) return null;
         return { the: bg.the, theHe: bg.theHe || null };
     }
 
@@ -186,7 +195,7 @@ function taoKhoThe(kho) {
         return Object.entries(o.the).map(([maKH, bg]) => ({
             maKH,
             hetHanLuc: hanCuaThe(bg && bg.the),
-            conDung: conDung(bg && bg.the, nay),
+            conDung: conDung(bg && bg.the, nay, bg && bg.ghiLuc),
         }));
     }
 

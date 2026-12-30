@@ -133,9 +133,10 @@ async function moHop(tailieu) {
           <div class="hdt-mach">
             Máy đọc <b>TỔNG DOANH THU TRƯỚC THUẾ</b> của các hóa đơn <b>đã phát hành</b>
             trên Tendoo của khách, rồi ghi vào cột cạnh Doanh số.<br>
-            Máy <b>tự đăng nhập Tendoo bằng tài khoản đã khai</b> để lấy số — không mở
-            tab, không làm gián đoạn việc xuất hóa đơn. Khách nào chưa khai tài khoản,
-            hoặc sai mật khẩu, thì cột sẽ ghi rõ lý do.
+            Máy <b>tự đăng nhập Tendoo bằng tài khoản đã khai</b> để lấy số, qua một
+            tab Tendoo (chưa có thì tự mở tab phụ, đọc xong đóng) — không làm gián
+            đoạn việc xuất hóa đơn. Khách nào chưa khai tài khoản, hoặc sai mật
+            khẩu, thì cột sẽ ghi rõ lý do.
           </div>
           <table>
             <thead><tr>

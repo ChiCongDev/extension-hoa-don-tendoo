@@ -582,7 +582,7 @@ test('⭐ danh sách bộ phận bắt buộc có ĐỦ những thứ thật s�
     const doan = ma.slice(dau, ma.indexOf('];', dau));
     for (const t of ['HDT_BoNoi', 'HDT_DocSanPham', 'HDT_DanhTinh', 'HDT_GhepTien',
                      'HDT_BoGio', 'HDT_DomReact', 'HDT_BamThanhToan', 'HDT_DoiTaiKhoan',
-                     'HDT_DauGio', 'HDT_CaiDat']) {
+                     'HDT_DauGio', 'HDT_CaiDat', 'HDT_SoTungTo']) {
         assert.ok(doan.includes(t), `thiếu ${t} trong danh sách bộ phận bắt buộc`);
     }
 });

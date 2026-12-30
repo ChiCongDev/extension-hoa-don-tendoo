@@ -136,7 +136,9 @@ test('⭐⭐⭐ v4 trả MÃ -> đổi lấy thẻ, không gửi lại mật kh�
     const { cac, kq } = await dangNhapV4({ data: { access_token: 'the-v4' } });
     assert.deepStrictEqual(kq, { ok: true, the: 'the-v4', theHe: 'v4' });
     assert.strictEqual(cac[1].url, 'https://apiv4.tendoo.vn/user/v2/auth/exchange-code');
-    assert.deepStrictEqual(cac[1].than, { code: 'ma-bi-mat' });
+    // Trang bán hàng v4 gửi kèm địa chỉ của chính nó (quan sát 30/12/2026).
+    assert.deepStrictEqual(cac[1].than,
+        { code: 'ma-bi-mat', redirect_uri: 'https://seller-v4.tendoo.vn' });
 });
 
 test('⭐⭐⭐ đổi mã hỏng -> báo đúng lỗi, không bảo sai mật khẩu, không rò mã', async () => {

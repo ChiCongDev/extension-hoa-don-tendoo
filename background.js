@@ -34,8 +34,9 @@ importScripts(
     'chung/dangNhapApi.js',
     'chung/quetTendoo.js',
     // Bộ nối API Tendoo — trước nay chỉ nạp trong content script. Phần nền
-    // cần nó để tự đọc doanh thu bằng thẻ đã cất, KHÔNG phải mở tab.
+    // cần nó để tự đọc doanh thu bằng thẻ đã cất, không đổi tài khoản trên trang.
     'tendoo/boNoi.js',
+    'chung/goiQuaTab.js',           // lời gọi đọc doanh thu đi qua tab Tendoo
 );
 
 /** Tab mình tự mở thì tự dọn. Tab người dùng đang mở thì để nguyên. */
@@ -72,6 +73,8 @@ const KHOA_KHO_TAI_KHOAN = 'hdt-kho-tai-khoan';
 const KHOA_KHO_THE = 'hdt-kho-the';
 // Lần quét doanh thu gần nhất theo từng khách: { [maKH]: mốc mili-giây }.
 const KHOA_QUET_TENDOO = 'hdt-quet-tendoo';
+// Lần Tendoo chê mật khẩu của từng khách: { [maKH]: {luc, capNhatLuc, thongBao} }.
+const KHOA_DANG_NHAP_SAI = 'hdt-dang-nhap-sai';
 // Id thiết bị ổn định cho đăng nhập API — tạo một lần, dùng mãi.
 const KHOA_DEVICE_ID = 'hdt-device-id';
 const KHOA_CAI_DAT = 'hdt-cai-dat-bang-thu';
@@ -256,14 +259,14 @@ const TEN_CHUONG_QUET = 'hdt-quet-tendoo';
 const NHIP_CHUONG_QUET_PHUT = 5;
 
 /**
- * Dựng bộ nối Tendoo chạy THẲNG TỪ PHẦN NỀN bằng thẻ đã cất.
- *
- * Đây là chỗ khiến cả tính năng nhẹ đi: không cần mở tab, không cần đổi tài
- * khoản, nên không bao giờ chen ngang một lượt xuất hóa đơn đang chạy.
+ * Dựng bộ nối Tendoo cho một khách bằng thẻ đã cất. Lời gọi đi QUA một tab
+ * seller-v4 (`duong`, xem chung/goiQuaTab.js) vì cổng Tendoo chặn nguồn
+ * chrome-extension://. Không đổi tài khoản, không bấm gì trên trang, nên không
+ * chen ngang lượt xuất hóa đơn.
  *
  * Không có thẻ dùng được -> {khongCoThe, lyDo} để cột trên Sell nói rõ vì sao.
  */
-async function moBoNoiTheoThe(maKH) {
+async function moBoNoiTheoThe(maKH, duong) {
     let bg = await khoThe().docKemTheHe(maKH);
     // Chưa có thẻ còn hạn -> TỰ ĐĂNG NHẬP BẰNG API để lấy thẻ mới. Đây là chỗ
     // khiến khách cả tháng không xuất hóa đơn vẫn có doanh thu: không cần đợi
@@ -272,9 +275,13 @@ async function moBoNoiTheoThe(maKH) {
     // Thẻ KHÔNG RÕ THẾ HỆ là thẻ bản cũ lấy qua API v3. Còn hạn tới 30 ngày
     // nhưng cửa hàng đã sang v4, nên lấy thẻ v4 trước; không được mới dùng nó.
     if (!bg || !bg.theHe) {
-        const moi = await layTheMoiQuaApi(maKH);
+        const moi = await layTheMoiQuaApi(maKH, duong);
         if (moi.ok) bg = await khoThe().docKemTheHe(maKH);
         if (!bg) return { khongCoThe: true, lyDo: moi.thongBao };
+    }
+    // Có tab TRƯỚC khi bộ nối bấm giờ, để lúc đợi trang không ăn vào hạn lời gọi.
+    if (!(await duong.sanSang())) {
+        return { khongCoThe: true, lyDo: self.HDT_GoiQuaTab.LOI_KHONG_CO_TRANG };
     }
     const { the, theHe } = bg;
     return self.HDT_BoNoi
@@ -283,6 +290,7 @@ async function moBoNoiTheoThe(maKH) {
             // Thẻ của v4 thì hỏi apiv4. Không rõ (thẻ cất từ bản trước) ->
             // undefined, bộ nối dùng apiv3 như cũ.
             gocApi: self.HDT_DiaChiTendoo.gocApi(theHe),
+            goiMang: duong.goiMang,
         })
         : null;
 }
@@ -309,7 +317,7 @@ async function docDeviceId() {
  *    nhập. Và vì device_id khác trình duyệt của chủ dự án, phiên này KHÔNG đá
  *    phiên trên tab (đã kiểm: Tendoo cho nhiều phiên song song).
  */
-async function layTheMoiQuaApi(maKH) {
+async function layTheMoiQuaApi(maKH, duong) {
     try {
         const k = await chrome.storage.local.get(KHOA_KHO_TAI_KHOAN);
         const kho = k[KHOA_KHO_TAI_KHOAN];
@@ -320,11 +328,30 @@ async function layTheMoiQuaApi(maKH) {
                 + '(nút chìa khóa), nên không đọc được doanh thu.' };
         }
 
+        // Tendoo vừa chê đúng mật khẩu này thì chưa thử lại (khai lại là thử ngay).
+        const sai = (await luuTru(KHOA_DANG_NHAP_SAI).doc()) || {};
+        const truoc = sai[maKH];
+        if (truoc && truoc.capNhatLuc === banGhi.capNhatLuc
+            && Date.now() - truoc.luc < self.HDT_NhipDo.NGHI_SAU_SAI_MAT_KHAU) {
+            return { ok: false, thongBao: truoc.thongBao };
+        }
+        if (!(await duong.sanSang())) {
+            return { ok: false, thongBao: self.HDT_GoiQuaTab.LOI_KHONG_CO_TRANG };
+        }
+
         const kq = await self.HDT_DangNhapApi.dangNhap({
             tenDangNhap: banGhi.tenDangNhap,
             matKhau,
             deviceId: await docDeviceId(),
+            goiMang: duong.goiMang,
         });
+        if (kq.ma === self.HDT_DangNhapApi.MA.SAI_TAI_KHOAN) {
+            sai[maKH] = { luc: Date.now(), capNhatLuc: banGhi.capNhatLuc, thongBao: kq.thongBao };
+            await luuTru(KHOA_DANG_NHAP_SAI).ghi(sai);
+        } else if (kq.ok && truoc) {
+            delete sai[maKH];
+            await luuTru(KHOA_DANG_NHAP_SAI).ghi(sai);
+        }
         if (!kq.ok) return { ok: false, thongBao: kq.thongBao };
 
         // Cất qua kho thẻ — nó tự kiểm hạn dùng và tự tuần tự hóa.
@@ -363,8 +390,9 @@ async function quetDoanhThuTendoo(tuyChon = {}) {
     // khóa — bộ này không đụng khóa — mà vì lượt xuất đang lái tab Tendoo và
     // Tendoo có chặn tốc độ. Gọi chen vào lúc ấy là làm chậm chính việc quan
     // trọng hơn. Bỏ nhịp này, nhịp sau quét bù, không mất gì.
+    // `coChayChung`: lượt xuất còn đang đợi trang bán hàng thì khóa chưa đặt.
     const khoa = await luuTru(KHOA_KHOA_CHAY).doc();
-    if (khoa && Number(khoa.hetHanLuc) > Date.now()) {
+    if ((khoa && Number(khoa.hetHanLuc) > Date.now()) || coChayChung.den > Date.now()) {
         return { boQua: 'DANG_XUAT_HOA_DON', daQuet: 0 };
     }
 
@@ -408,34 +436,41 @@ async function quetDoanhThuTendoo(tuyChon = {}) {
 
     const tatCaDong = [];
     const mocMoi = { ...mocQuet };
-    for (const k of canQuet) {
-        let kq;
-        try {
-            kq = await Q.quetMotKhach({
-                khach: k, moBoNoi: moBoNoiTheoThe, ngayCanLay,
-            });
-        } catch (e) {
-            // ⛔ KHÔNG để thông báo lỗi mang theo thẻ. Lỗi lạ thì ghi chung
-            // chung, đừng dán nguyên văn thứ mình không kiểm soát được.
-            kq = { maKH: k.maKH, banGhi: [], heThong: 'LOI_LA' };
+    // Một phiên gọi qua tab cho cả lượt: tab phụ (nếu phải mở) chỉ mở một lần.
+    const duong = self.HDT_GoiQuaTab.moPhien({ chromeApi: chrome });
+    try {
+        for (const k of canQuet) {
+            let kq;
+            try {
+                kq = await Q.quetMotKhach({
+                    khach: k, moBoNoi: (ma) => moBoNoiTheoThe(ma, duong), ngayCanLay,
+                });
+            } catch (e) {
+                // ⛔ KHÔNG để thông báo lỗi mang theo thẻ. Lỗi lạ thì ghi chung
+                // chung, đừng dán nguyên văn thứ mình không kiểm soát được.
+                kq = { maKH: k.maKH, banGhi: [], heThong: 'LOI_LA' };
+            }
+            // Thẻ bị Tendoo từ chối -> vứt, để lượt xuất kế tiếp nhặt thẻ mới.
+            if (kq.heThong === 'THE_CHET') {
+                await khoThe().xoa(k.maKH).catch(() => {});
+            }
+            // Gắn MÃ CỬA HÀNG (đọc từ chính cái thẻ vừa dùng) vào mọi dòng có số,
+            // để Sell biết khách nào dùng chung cửa hàng mà khỏi cộng trùng ở hàng
+            // TỔNG. Không có thẻ (dòng lỗi) thì thôi — dòng lỗi không mang số.
+            let maCuaHang = null;
+            try {
+                const the = await khoThe().doc(k.maKH);
+                maCuaHang = self.HDT_KhoThe.cuaHangCuaThe(the);
+            } catch (e) { maCuaHang = null; }
+            for (const d of kq.banGhi) {
+                if (maCuaHang && !d.loi) d.ma_cua_hang = maCuaHang;
+                tatCaDong.push(d);
+            }
+            mocMoi[k.maKH] = Date.now();
         }
-        // Thẻ bị Tendoo từ chối -> vứt, để lượt xuất kế tiếp nhặt thẻ mới.
-        if (kq.heThong === 'THE_CHET') {
-            await khoThe().xoa(k.maKH).catch(() => {});
-        }
-        // Gắn MÃ CỬA HÀNG (đọc từ chính cái thẻ vừa dùng) vào mọi dòng có số,
-        // để Sell biết khách nào dùng chung cửa hàng mà khỏi cộng trùng ở hàng
-        // TỔNG. Không có thẻ (dòng lỗi) thì thôi — dòng lỗi không mang số.
-        let maCuaHang = null;
-        try {
-            const the = await khoThe().doc(k.maKH);
-            maCuaHang = self.HDT_KhoThe.cuaHangCuaThe(the);
-        } catch (e) { maCuaHang = null; }
-        for (const d of kq.banGhi) {
-            if (maCuaHang && !d.loi) d.ma_cua_hang = maCuaHang;
-            tatCaDong.push(d);
-        }
-        mocMoi[k.maKH] = Date.now();
+    } finally {
+        // Đóng tab phụ mình mở. Tab người dùng đang mở thì để nguyên.
+        await duong.dong();
     }
 
     await luuTru(KHOA_QUET_TENDOO).ghi(mocMoi);
@@ -1462,7 +1497,9 @@ chrome.runtime.onMessage.addListener((tin, nguoiGui, traLoi) => {
                 // thì trang Tendoo nào cũng được, như từ trước.
                 const DC = self.HDT_DiaChiTendoo;
                 const tab = await self.HDT_CauNoi.taoTimTab(chrome)()
-                    || ((await chrome.tabs.query({ url: DC.MAU_TAB_BAN_HANG })) || [])[0];
+                    // Trừ tab phụ đọc doanh thu: nó không có bộ chụp.
+                    || ((await chrome.tabs.query({ url: DC.MAU_TAB_BAN_HANG })) || [])
+                        .find(t => t.url !== self.HDT_GoiQuaTab.URL_TAB_PHU);
                 if (!tab) {
                     traLoi({ ok: false, thongBao: 'Chưa mở tab Tendoo nào. Hãy mở trang bán hàng '
                         + `(${DC.urlPos()}) rồi bấm lại.` });

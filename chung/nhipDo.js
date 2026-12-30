@@ -114,6 +114,16 @@ const NHIP_DO = {
     // Cờ "đang có lượt chạy" trong tiến trình nền tự hết sau chừng này, để một
     // lượt treo cứng không chặn luôn các lượt sau. Phải dài hơn lần chờ ở trên.
     HAN_CO_DANG_CHAY: 5 * 60 * 1000,
+
+    // ── Đọc doanh thu qua tab Tendoo (chung/goiQuaTab.js) ───────────────────
+    HAN_HOI_TAB: 3000,            // một tab hỏi mà im chừng này thì bỏ qua nó
+    HAN_CHO_TAB_PHU: 60000,       // tab phụ máy tự mở phải trả lời được trong hạn này
+    HAN_SAU_KHI_TAI: 10000,       // tải xong mà vẫn câm chừng này -> mất mạng, trang lỗi
+    HAN_GOI_HO: 60000,            // trang gọi hộ bỏ lời gọi treo quá chừng này
+    // Tendoo chê mật khẩu thì chừng này sau mới thử lại (khai lại mật khẩu là thử
+    // ngay): đăng nhập sai liên tục dễ bị khóa tài khoản, mà khóa là lượt xuất hóa
+    // đơn của khách cũng hỏng theo.
+    NGHI_SAU_SAI_MAT_KHAU: 6 * 60 * 60 * 1000,
 };
 
 if (typeof module !== 'undefined' && module.exports) module.exports = NHIP_DO;

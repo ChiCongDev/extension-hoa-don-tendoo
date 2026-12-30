@@ -94,6 +94,7 @@ chung/domReact.js      gõ vào ô nhập của React/Ant Design cho đúng các
 chung/caiDat.js        chuẩn hóa + GỘP cài đặt (một nơi duy nhất, test được)
 chung/henGio.js        logic hẹn giờ: mốc giờ, lần kế tiếp, và các cửa chặn
 chung/lichSuChay.js    lịch sử từng lần chạy: khách nào thành công, khách nào không
+chung/goiQuaTab.js     đọc doanh thu Tendoo đi qua một tab seller-v4 (mượn hoặc tự mở)
 
 sell/docBang.js        đọc bảng báo cáo của Sell (CHỈ ĐỌC)
 sell/epHomNay.js       ép bảng về đúng HÔM NAY rồi kiểm chứng bằng dòng "Từ…đến…"
@@ -107,6 +108,7 @@ tendoo/boGio.js        bỏ hàng vào giỏ trên trang POS
 tendoo/bamThanhToan.js NƠI DUY NHẤT được bấm Thanh toán
 tendoo/nhanLenh.js     nhận lệnh từ tiến trình nền
 tendoo/dangNhap.js     điền form đăng nhập
+tendoo/goiHo.js        gọi hộ phần nền: CHỈ đăng nhập và đọc tổng hóa đơn
 
 khaiBao.html/js        trang khai báo, được NHÚNG vào trang Sell bằng iframe
 popup.html/js          trạng thái + công tắc tự bấm (KHÔNG còn ô nhập nào)
@@ -227,6 +229,14 @@ Hiện có **1005 ca test**. Đáng chú ý:
   chừng, lúc giỏ có thể đã có hàng và tài khoản có thể đã đổi. Có test đối chiếu
   danh sách này với chính manifest: đòi bộ phận nào thì manifest phải nạp file
   định nghĩa nó.
+
+- **Cột "Doanh thu Tendoo" đọc qua một tab Tendoo.** Từ 30/12/2026 cổng API Tendoo
+  trả 403 cho mọi lời gọi từ tiến trình nền của extension (nguồn
+  `chrome-extension://`), nên phần đọc nhờ một trang seller-v4 gọi hộ. Đang mở sẵn
+  tab seller-v4 thì mượn; không thì tự mở ngầm một tab `seller-v4.tendoo.vn/favicon.ico`,
+  đọc xong đóng. Trang đó chỉ cho đăng nhập và đọc tổng, không phát hành được gì.
+  Đang xuất hóa đơn thì nhường. Tendoo chê mật khẩu thì 6 giờ sau mới thử lại
+  (khai lại mật khẩu là thử ngay), để không làm khóa tài khoản.
 
 - **Giờ riêng cho từng khách.** Mỗi khách trong lịch có một ô giờ; để trống thì
   chạy theo **giờ chung**, điền vào thì chạy theo giờ của riêng mình và **giờ
